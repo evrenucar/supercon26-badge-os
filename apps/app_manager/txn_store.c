@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "txn.h"
+#include "managed_apps.h"
 
 #define IO(s, call, ...) ((s)->io.call((s)->io.context, __VA_ARGS__))
 #define TRY(expression) do { am_result_t result_=(expression); if(result_!=AM_OK)return result_; } while(0)
@@ -239,6 +240,22 @@ am_result_t am_store_snapshot(am_store_t *s,am_metadata_t *meta,uint8_t *out,siz
     memcpy(out,s->work->payload,meta->size);
     s->lease=lease;*lease=(am_lease_t){s,++s->generation};
     return AM_OK; // Deliberately keep logical lease/lock, with every file already closed.
+}
+am_result_t am_store_copy_data(am_store_t *s,uint8_t *out,size_t cap,size_t *size)
+{
+    if(size)*size=0;
+    if(!configured(s) || !am_data_id(s->app_id) || !out || !size || !cap ||
+       cap>BADGE_FACE_PACK_MAX_BYTES || aliases_workspace(s,out,cap))return AM_IO;
+    am_result_t r=IO(s,lock,true);if(r!=AM_OK)return r;
+    am_pointer_t p;am_metadata_t meta;
+    r=inspect(s,&p,&meta);
+    if(r==AM_OK && !p.exists)r=AM_NOT_FOUND;
+    if(r==AM_OK && !am_package_compatible(&meta,&s->runtime))r=AM_DISABLED;
+    if(r==AM_OK)r=version(s,p.current,&meta);
+    if(r==AM_OK && meta.size>cap)r=AM_LIMIT;
+    if(r==AM_OK)memcpy(out,s->work->payload,meta.size);
+    r=leave(s,r);if(r==AM_OK)*size=meta.size;
+    return r;
 }
 am_result_t am_store_release(am_store_t *s,am_lease_t *lease)
 {

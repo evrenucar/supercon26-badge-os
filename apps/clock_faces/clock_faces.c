@@ -1,125 +1,182 @@
-// A separate everyday clock: native digital and analog faces. The contributed apps/clock is unchanged.
-// Settings: faces_face="analog" (otherwise digital), faces_24h="0" (otherwise 24-hour digital).
-// The existing shared POSIX "tz" setting is read only; unset keeps the conference's US Pacific default.
-#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include "freertos/FreeRTOS.h"
-#include "esp_log.h"
 #include "esp_netif_sntp.h"
+#include "esp_timer.h"
+#include "esp_attr.h"
 #include "badge/badge.h"
+#include "badge/face_pack.h"
+#include "badge/face_store.h"
+#include "clock_draw.h"
 
 #define TZ_DEFAULT "PST8PDT,M3.2.0,M11.1.0"
-#define RESYNC_S (6 * 3600)
-#define WIPE_S 3600
-#define RAD 0.017453293f
-static const char *TAG = "clock_faces";
-static bool analog, hours24;
+enum { MINUTE_MS = 60000, HOUR_MS = 60 * MINUTE_MS, SYNC_MS = 6 * HOUR_MS };
+enum { LOW_ENTER = 15, LOW_LEAVE = 20, ROWS = 7, PICKER_IDLE_MS = 800, CONTROLS_MS = 30000 };
+enum clock_scene { CLOCK_VIEW, CLOCK_PICKER, CLOCK_FULLSCREEN };
 
-static void load_options(void)
+typedef struct {
+    enum clock_scene scene;
+    int selected, focus, choice, count, scroll, modes[CLOCK_BUILTINS + BADGE_FACE_PACK_MAX_FACES];
+    int battery;
+    bool low;
+    const char *status;
+    badge_face_pack_t pack;
+} clock_state_t;
+
+static EXT_RAM_BSS_ATTR uint8_t pack_bytes[BADGE_FACE_PACK_MAX_BYTES];
+static const clock_rect_t screen = {0, 0, W, H};
+
+static const char *face_id(const clock_state_t *s, int face)
 {
-    char value[16], tz[64];
-    analog = cfg_get("faces_face", value, sizeof value) == 6 && !strcmp(value, "analog");
-    hours24 = cfg_get("faces_24h", value, sizeof value) != 1 || strcmp(value, "0");
+    return face < CLOCK_BUILTINS ? clock_faces[face].id : s->pack.faces[face - CLOCK_BUILTINS].id;
+}
+
+static const char *face_name(const clock_state_t *s, int face)
+{
+    return face < CLOCK_BUILTINS ? clock_faces[face].name : s->pack.faces[face - CLOCK_BUILTINS].name;
+}
+
+static int mode_count(int face)
+{
+    return face < CLOCK_BUILTINS && clock_faces[face].modes[2] ? 3 : 2;
+}
+
+static const char *mode_name(int face, int mode)
+{
+    if (face < CLOCK_BUILTINS) return clock_faces[face].modes[mode];
+    return mode ? "Inverse" : "Paper";
+}
+
+static bool inverse(int face, int mode)
+{
+    return face != DIGITAL && mode == 1;
+}
+
+static void load(clock_state_t *s)
+{
+    char value[32], tz[64];
     setenv("TZ", cfg_get("tz", tz, sizeof tz) > 0 ? tz : TZ_DEFAULT, 1);
     tzset();
-}
+    size_t size;
+    if (app_manager_clock_faces_load(pack_bytes, sizeof pack_bytes, &size))
+        badge_face_pack_decode(pack_bytes, size, &s->pack);
+    s->count = CLOCK_BUILTINS + s->pack.count;
 
-static void centred(const char *s, int y, int scale)
-{
-    text((W - (int)strlen(s) * 8 * scale) / 2, y - 4 * scale, scale, s, true);
-}
-
-static void clock_time(const struct tm *t, bool h24, char out[6])
-{
-    int h = h24 ? t->tm_hour : (t->tm_hour + 11) % 12 + 1;
-    // tm comes from localtime_r. Build fixed cells directly so a one-digit hour stays in place.
-    out[0] = h < 10 && !h24 ? ' ' : '0' + h / 10;
-    out[1] = '0' + h % 10; out[2] = ':';
-    out[3] = '0' + t->tm_min / 10; out[4] = '0' + t->tm_min % 10; out[5] = 0;
-}
-
-static void digit(int x, int y, char ch)
-{
-    static const uint8_t segments[] = {0x3f,0x06,0x5b,0x4f,0x66,0x6d,0x7d,0x07,0x7f,0x6f};
-    unsigned mask = ch >= '0' && ch <= '9' ? segments[ch - '0'] : ch == '-' ? 0x40 : 0;
-    if (mask & 0x01) box(x + 12, y,       72, 12, true);
-    if (mask & 0x02) box(x + 84, y + 12,  12, 66, true);
-    if (mask & 0x04) box(x + 84, y + 90,  12, 66, true);
-    if (mask & 0x08) box(x + 12, y + 156, 72, 12, true);
-    if (mask & 0x10) box(x,      y + 90,  12, 66, true);
-    if (mask & 0x20) box(x,      y + 12,  12, 66, true);
-    if (mask & 0x40) box(x + 12, y + 78,  72, 12, true);
-}
-
-static void digital_face(const struct tm *t)
-{
-    char value[6] = "--:--";
-    if (t) clock_time(t, hours24, value);
-    int x = (W - 492 - (hours24 ? 0 : 72)) / 2, start = x;
-    for (int i = 0; i < 5; i++) {
-        if (i == 2) {
-            box(x + 6, 258, 12, 12, true); box(x + 6, 330, 12, 12, true); x += 36;
-        } else digit(x, 210, value[i]), x += 120;
-    }
-    if (t && !hours24) text(start + 516, 342, 3, t->tm_hour < 12 ? "AM" : "PM", true);
-}
-
-static void stroke(int x0, int y0, int x1, int y1, int width)
-{
-    int dx = abs(x1 - x0), sx = x0 < x1 ? 1 : -1, dy = -abs(y1 - y0), sy = y0 < y1 ? 1 : -1;
-    for (int err = dx + dy;;) {
-        box(x0 - width / 2, y0 - width / 2, width, width, true);
-        if (x0 == x1 && y0 == y1) return;
-        int e = 2 * err;
-        if (e >= dy) err += dy, x0 += sx;
-        if (e <= dx) err += dx, y0 += sy;
+    s->selected = cfg_get("faces_face", value, sizeof value) == 6 && !strcmp(value, "analog") ? ANALOG : DIGITAL;
+    s->modes[DIGITAL] = cfg_get("faces_24h", value, sizeof value) == 1 && value[0] == '0';
+    if (cfg_get("faces_choice", value, sizeof value) <= 0) return;
+    char *mode = strchr(value, ':');
+    if (!mode || mode[1] < '0' || mode[1] > '2' || mode[2]) return;
+    *mode++ = 0;
+    for (int i = 0; i < s->count; i++) {
+        if (strcmp(value, face_id(s, i))) continue;
+        s->selected = i;
+        if (*mode - '0' < mode_count(i)) s->modes[i] = *mode - '0';
+        return;
     }
 }
 
-static void radial(float degrees, int r0, int r1, int width)
+static void save(clock_state_t *s)
 {
-    float s = sinf(degrees * RAD), c = cosf(degrees * RAD);
-    stroke(480 + lroundf(r0 * s), 340 - lroundf(r0 * c),
-           480 + lroundf(r1 * s), 340 - lroundf(r1 * c), width);
-}
-
-static void analog_face(const struct tm *t)
-{
-    for (int m = 0; m < 60; m++) radial(m * 6, m % 5 ? 188 : 178, 196, m % 5 ? 2 : 4);
-    for (int h = 1; h <= 12; h++) {
-        char value[3]; snprintf(value, sizeof value, "%d", h);
-        int x = 480 + lroundf(150 * sinf(h * 30 * RAD)), y = 340 - lroundf(150 * cosf(h * 30 * RAD));
-        text(x - (int)strlen(value) * 12, y - 12, 3, value, true);
+    char value[32], old[32];
+    snprintf(value, sizeof value, "%s:%d", face_id(s, s->selected), s->modes[s->selected]);
+    if (cfg_get("faces_choice", old, sizeof old) < 0 || strcmp(value, old)) {
+        s->status = cfg_set("faces_choice", value) ? NULL : "Face settings could not be saved";
     }
-    if (!t) { centred("--:--", 340, 5); return; }
-    radial((t->tm_hour % 12) * 30 + t->tm_min / 2.0f, 0, 106, 8);
-    radial(t->tm_min * 6, 0, 128, 5); // keep the hand inside the hour numbers
-    box(474, 334, 12, 12, true);
 }
 
-static void draw(const struct tm *t, const char *status)
+static void draw_face(const clock_state_t *s, clock_rect_t area, int face, int mode, const clock_time_t *t)
 {
-    char value[96];
-    memset(fb, 0, sizeof fb);
-    if (t) strftime(value, sizeof value, "%a, %d %b %Y", t);
-    else snprintf(value, sizeof value, "Time not set");
-    centred(value, 102, 3);
-    if (analog) analog_face(t); else digital_face(t);
-    if (t) {
-        char zone[64], utc[8];
-        if (!strftime(zone, sizeof zone, "%Z", t)) zone[0] = 0;
-        if (!strftime(utc, sizeof utc, "%z", t)) utc[0] = 0;
-        snprintf(value, sizeof value, "%.23s%s%s", zone, *utc ? " UTC" : "", utc);
-        centred(value, analog ? 582 : 456, 2);
-    }
-    centred(status, analog ? 630 : 558, 2);
-    if (!t && !analog) centred("Check Wi-Fi in Settings", 606, 2);
+    if (face < CLOCK_BUILTINS) clock_draw_face(area, face, mode, t);
+    else clock_draw_custom(area, &s->pack, face - CLOCK_BUILTINS, mode, t);
 }
 
-static bool valid(time_t now) { return now > 1700000000; }
+static void picker(clock_state_t *s, const clock_time_t *t)
+{
+    enum { ROW_TOP = 108, PITCH = 76, TRACK_X = 341, TRACK_H = ROWS * PITCH - 6 };
+    ui_keys("Previous", "Change Style", "Next", "Select");
+    memset(fb + TOP * W / 8, 0, (H - TOP) * W / 8);
+    clock_type_label(screen, CLOCK_MONO, "Clock faces", 23, 66, 32, CLOCK_START, true);
+    box(353, 66, 2, 582, true);
+
+    int first = s->scroll;
+    if (s->focus < first) first = s->focus;
+    if (s->focus >= first + ROWS) first = s->focus - ROWS + 1;
+    s->scroll = first;
+    if (s->count > ROWS) {
+        int thumb = TRACK_H * ROWS / s->count;
+        int offset = (TRACK_H - thumb) * first / (s->count - ROWS);
+        box(TRACK_X + 2, ROW_TOP, 1, TRACK_H, true);
+        box(TRACK_X, ROW_TOP + offset, 5, thumb, true);
+    }
+    for (int i = first; i < s->count && i - first < ROWS; i++) {
+        int y = ROW_TOP + PITCH * (i - first);
+        bool active = i == s->focus;
+        box(23, y, 307, 70, active);
+        if (!active) box(23, y + 71, 307, 1, true);
+
+        clock_draw_icon(i, 36, y + 9, !active, active);
+        const char *name = face_name(s, i);
+        int size = 26, width = clock_type_width(CLOCK_MONO, name, size);
+        if (width > 212) size = size * 212 / width;
+        clock_type_label(screen, CLOCK_MONO, name, 104, y + 10, size, CLOCK_START, !active);
+        const char *author = i < CLOCK_BUILTINS ? clock_credit : s->pack.faces[i - CLOCK_BUILTINS].author;
+        clock_type_label(screen, CLOCK_MONO, author, 105, y + 44, 15, CLOCK_START, !active);
+    }
+    int face = s->focus;
+    const char *name = face_name(s, face);
+    int size = 34, width = clock_type_width(CLOCK_MONO, name, size);
+    if (width > 380) size = size * 380 / width;
+    clock_type_label(screen, CLOCK_MONO, name, 379, 66, size, CLOCK_START, true);
+    clock_type_label(screen, CLOCK_MONO, mode_name(face, s->choice), 935, 74, 21, CLOCK_END, true);
+    draw_face(s, (clock_rect_t){379, 110, 556, 389}, face, s->choice, t);
+    outline(379, 110, 556, 389, 2);
+    if (face < CLOCK_BUILTINS) {
+        clock_type_label(screen, CLOCK_MONO, clock_faces[face].description, 379, 525, 22, CLOCK_START, true);
+        if (face == DAYLINE)
+            clock_type_label(screen, CLOCK_MONO, s->choice == 2 ? "Hourly LED off." : "One LED blink on the hour.",
+                             379, 558, 20, CLOCK_START, true);
+    } else {
+        const badge_face_t *custom = &s->pack.faces[face - CLOCK_BUILTINS];
+        char credit[46];
+        snprintf(credit, sizeof credit, "by %s  v%s", custom->author, custom->version);
+        clock_type_label(screen, CLOCK_MONO, credit, 379, 525, 19, CLOCK_START, true);
+    }
+    if (s->selected == face) clock_type_label(screen, CLOCK_MONO, "Current face", 379, 617, 21, CLOCK_START, true);
+    box(793, 600, 142, 49, true);
+    clock_type_label(screen, CLOCK_MONO, "Select", 864, 613, 28, CLOCK_CENTER, false);
+}
+
+static void battery_notice(const clock_state_t *s)
+{
+    bool ink = !inverse(s->selected, s->modes[s->selected]);
+    box(0, 595, W, H - 595, !ink);
+    box(608, 596, 325, 55, ink);
+    clock_outline(screen, 624, 615, 33, 16, 2, !ink);
+    box(658, 619, 3, 8, !ink);
+    box(627, 618, 5, 10, !ink);
+    char estimate[8];
+    snprintf(estimate, sizeof estimate, "~%d%%", s->battery);
+    clock_type_label(screen, CLOCK_MONO, "Low battery", 674, 613, 24, CLOCK_START, !ink);
+    clock_type_label(screen, CLOCK_MONO, estimate, 919, 613, 24, CLOCK_END, !ink);
+}
+
+static void draw(clock_state_t *s, const clock_time_t *t)
+{
+    if (s->scene == CLOCK_PICKER) { picker(s, t); return; }
+    int top = s->scene == CLOCK_FULLSCREEN ? 0 : TOP;
+    int bottom = s->low ? 595 : H;
+    ui_keys("Faces", "Change Style", "Clear and Sync", "Fullscreen");
+    draw_face(s, (clock_rect_t){0, top, W, bottom - top}, s->selected, s->modes[s->selected], t);
+    if (s->low) battery_notice(s);
+    if (s->status) {
+        bool ink = !inverse(s->selected, s->modes[s->selected]);
+        box(8, top + 3, 590, 19, !ink);
+        clock_type_label(screen, CLOCK_MONO, s->status, 16, top + 5, 19, CLOCK_START, ink);
+    }
+}
 
 static bool sync_time(void)
 {
@@ -131,55 +188,210 @@ static bool sync_time(void)
             esp_netif_sntp_deinit();
         }
     }
-    wifi_off(); ranging_start();
-    ESP_LOGI(TAG, "time sync %s", ok ? "done" : "failed");
+    wifi_off();
+    ranging_start();
     return ok;
+}
+
+static bool valid(time_t now) { return now > 1700000000; }
+static int64_t millis(void) { return esp_timer_get_time() / 1000; }
+
+static time_t draw_now(clock_state_t *s)
+{
+    time_t now = time(NULL);
+    struct tm local;
+    clock_time_t t = {now, valid(now) ? localtime_r(&now, &local) : NULL};
+    draw(s, &t);
+    return t.local ? now / 60 : -1;
+}
+
+static int64_t sync_clock(clock_state_t *s)
+{
+    s->status = "Syncing time...";
+    draw_now(s);
+    ui_frame(1);
+    ui_close();
+    bool synced = sync_time();
+    bool has_time = valid(time(NULL));
+    s->status = synced ? NULL : has_time ? "Sync unavailable - using badge time" : "Time sync unavailable";
+    return millis() + (synced ? SYNC_MS : has_time ? 10 * MINUTE_MS : MINUTE_MS);
+}
+
+static void pulse(void)
+{
+    static const uint8_t blink[LEDS][3] = {{10, 5, 1}}, off[LEDS][3] = {{0}};
+    leds(blink);
+    ms(100);
+    leds(off);
+}
+
+static void release_buttons(void)
+{
+    while (btn_held()) ms(20);
+    btn_flush();
+}
+
+static int wait_input(int wait, bool preview_open)
+{
+    if (!preview_open) return btn_get(wait);
+
+    // Keep the calm session during a short burst, as App Manager does.
+    int grace = wait < PICKER_IDLE_MS ? wait : PICKER_IDLE_MS;
+    int button = btn_get(grace);
+    if (button >= 0) return button;
+    ui_close();
+    return wait > grace ? btn_get(wait - grace) : -1;
 }
 
 static void run(void)
 {
-    load_options();
-    ui_keys("Face", "Info", "Sync", "Home");
-    time_t next_sync = 0, next_wipe = time(NULL) + WIPE_S;
-    time_t shown = -1;
-    const char *status = "Syncing time...";
+    clock_state_t s = {.scene = CLOCK_FULLSCREEN};
+    load(&s);
+    ui_set_fullscreen(true);
+    ui_wipe(); // One more short clear after the launcher clear.
+    time_t shown = -1, previous = -1;
+    int last_hour = -1;
+    int64_t started = millis(), next_battery = started, next_wipe = started + HOUR_MS;
+    int64_t next_sync = started + (valid(time(NULL)) ? SYNC_MS : 1500);
+    int64_t hide_at = 0;
+    bool clear_and_sync = false, dirty = true;
+
     for (;;) {
-        time_t now = time(NULL), key = valid(now) ? now / 60 : -2;
-        if (now >= next_wipe) ui_wipe(), next_wipe = now + WIPE_S, shown = -1;
-        if (shown != key) {
-            struct tm t; localtime_r(&now, &t);
-            draw(valid(now) ? &t : NULL, status); ui_frame(1); ui_close(); shown = key;
+        int64_t mono = millis();
+        time_t now = time(NULL), minute = valid(now) ? now / 60 : -1;
+        struct tm local;
+        clock_time_t t = {now, minute >= 0 ? localtime_r(&now, &local) : NULL};
+        int button = -1;
+        if (s.scene == CLOCK_VIEW && mono >= hide_at) {
+            button = btn_get(0);
+            if (button < 0) {
+                s.scene = CLOCK_FULLSCREEN;
+                ui_set_fullscreen(true);
+                dirty = true;
+            }
         }
-        if (now >= next_sync) {
-            bool had_time = valid(now);
-            bool ok = sync_time(); now = time(NULL);
-            next_sync = now + (ok ? RESYNC_S : valid(now) ? 600 : 60);
-            if (!had_time && valid(now)) next_wipe = now + WIPE_S; // don't wipe immediately after the first sync
-            status = ok ? "Time synced" : valid(now) ? "Sync unavailable - using badge time" : "Time sync unavailable";
-            shown = -1; continue;
+        if (clear_and_sync) {
+            next_sync = sync_clock(&s);
+            release_buttons();
+            s.scene = CLOCK_FULLSCREEN;
+            ui_set_fullscreen(true);
+            ui_wipe();
+            shown = draw_now(&s);
+            ui_frame(1);
+            ui_close();
+            next_wipe = millis() + HOUR_MS;
+            previous = -1;
+            clear_and_sync = dirty = false;
+            continue;
         }
-        int wait = valid(now) ? (60 - now % 60) * 1000 + 50 : (next_sync - now) * 1000 + 50;
-        int b = btn_get(wait);
-        if (b == BTN_PLUS) analog = !analog, ui_wipe(), next_wipe = time(NULL) + WIPE_S, shown = -1;
-        else if (b == BTN_MINUS) ui_info(), shown = -1;
-        else if (b == BTN_A) next_sync = 0, status = "Syncing time...", shown = -1;
-        else if (b == BTN_B) return;
+        if (mono >= next_battery) {
+            int pct = battery_pct();
+            bool low = pct >= 0 && (s.low ? pct < LOW_LEAVE : pct <= LOW_ENTER);
+            if (s.low != low || (low && pct != s.battery)) dirty = true;
+            s.battery = pct;
+            s.low = low;
+            next_battery = mono + MINUTE_MS;
+        }
+        if (t.local && minute != previous) {
+            int hour = (local.tm_year * 366 + local.tm_yday) * 24 + local.tm_hour;
+            if (s.scene != CLOCK_PICKER && s.selected == DAYLINE && s.modes[DAYLINE] != 2 &&
+                previous >= 0 && minute == previous + 1 && local.tm_min == 0 && hour != last_hour) {
+                pulse();
+                last_hour = hour;
+            }
+            previous = minute;
+        }
+        if (button < 0 && mono >= next_wipe && s.scene != CLOCK_PICKER) {
+            ui_wipe();
+            next_wipe = millis() + HOUR_MS;
+            dirty = true;
+        }
+        bool preview_open = false;
+        if (button < 0 && (dirty || shown != minute)) {
+            draw(&s, &t);
+            ui_frame(1);
+            preview_open = s.scene == CLOCK_PICKER;
+            if (!preview_open) ui_close();
+            shown = minute;
+            dirty = false;
+        }
+
+        mono = millis();
+        if (button < 0 && mono >= next_sync && s.scene != CLOCK_PICKER) {
+            next_sync = sync_clock(&s);
+            previous = -1;
+            dirty = true;
+            continue;
+        }
+
+        int wait = minute >= 0 ? (int)(60 - now % 60) * 1000 : MINUTE_MS;
+        if (next_battery - mono < wait) wait = next_battery > mono ? (int)(next_battery - mono) : 0;
+        if (s.scene != CLOCK_PICKER && next_sync - mono < wait) wait = next_sync > mono ? (int)(next_sync - mono) : 0;
+        if (s.scene == CLOCK_VIEW && hide_at - mono < wait) wait = hide_at > mono ? (int)(hide_at - mono) : 0;
+        if (button < 0) button = wait_input(wait, preview_open);
+        if (button < 0) continue;
+        dirty = true;
+        if (s.scene == CLOCK_VIEW) hide_at = millis() + CONTROLS_MS;
+        if (s.scene == CLOCK_FULLSCREEN) {
+            release_buttons(); // When both top keys are held, the OS Home chord wins.
+            ui_set_fullscreen(false);
+            s.scene = CLOCK_VIEW;
+            hide_at = millis() + CONTROLS_MS;
+        } else if (s.scene == CLOCK_PICKER) {
+            // Render the final preview if more presses arrived while the panel was drawing.
+            for (; button >= 0 && button != BTN_B; button = btn_get(0)) {
+                if (button == BTN_PLUS || button == BTN_A) {
+                    s.focus = (s.focus + s.count + (button == BTN_PLUS ? -1 : 1)) % s.count;
+                    s.choice = s.modes[s.focus];
+                } else if (button == BTN_MINUS) {
+                    s.choice = (s.choice + 1) % mode_count(s.focus);
+                }
+            }
+            if (button == BTN_B) {
+                release_buttons();
+                s.selected = s.focus;
+                s.modes[s.selected] = s.choice;
+                save(&s);
+                ui_set_fullscreen(true);
+                s.scene = CLOCK_FULLSCREEN;
+                ui_wipe();
+                next_wipe = millis() + HOUR_MS;
+            }
+        } else if (button == BTN_PLUS) {
+            s.scene = CLOCK_PICKER;
+            s.focus = s.selected;
+            s.choice = s.modes[s.focus];
+            s.status = NULL;
+        } else if (button == BTN_MINUS) {
+            bool was_inverse = inverse(s.selected, s.modes[s.selected]);
+            s.modes[s.selected] = (s.modes[s.selected] + 1) % mode_count(s.selected);
+            save(&s);
+            if (was_inverse != inverse(s.selected, s.modes[s.selected])) {
+                ui_wipe();
+                next_wipe = millis() + HOUR_MS;
+            }
+        } else if (button == BTN_A) {
+            clear_and_sync = true;
+        } else if (button == BTN_B) {
+            release_buttons();
+            s.scene = CLOCK_FULLSCREEN;
+            s.status = NULL;
+            ui_set_fullscreen(true);
+            ui_wipe();
+            next_wipe = millis() + HOUR_MS;
+        }
     }
 }
 
 static void icon(int x, int y)
 {
     icon_base(x, y);
-    for (int m = 0; m < 12; m++) {
-        int px = x + ICON / 2 + lroundf(58 * sinf(m * 30 * RAD));
-        int py = y + ICON / 2 - lroundf(58 * cosf(m * 30 * RAD));
-        box(px - 3, py - 3, 6, 6, false);
-    }
-    box(x + 84, y + 42, 8, 50, false); box(x + 84, y + 84, 42, 8, false);
+    clock_draw_icon(ANALOG, x + 62, y + 62, false, true);
 }
 
 const app_t app_clock_faces = {"Clock Faces", icon, run};
 const app_info_t app_clock_faces_info = {
-    "Digital and analog clock faces. Face switches this session; Settings saves the default face and digital 12/24h. "
-    "Wi-Fi sets time on entry and every six hours; the badge keeps time between syncs. Sync retries now.",
-    "Native app: apps/clock_faces; time sync uses ESP-IDF SNTP. Original contributed Clock is separate.", false};
+    "Browse, preview and save a face. Change Style cycles its modes. Any button reveals fullscreen controls. "
+    "Hold both top buttons to return Home.",
+    "by evren.builds V.0.1", false
+};

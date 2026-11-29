@@ -19,7 +19,7 @@ if (prefix/'include/openssl/evp.h').exists():flags+=['-I',str(prefix/'include')]
 libraries=['-lcrypto','-lm']
 if (prefix/'lib/libcrypto.dylib').exists():libraries=['-L',str(prefix/'lib')]+libraries
 sources=['native_host.c','native_codex.c','native_hackaday.c','native_messages.c','native_doom.c','native_doom_target.c',
-         'controller.c','manager_catalogue.c','app_manager.c','package_source.c','txn_json.c','txn_package.c','txn_store.c','txn_vfs.c','native_elf.c',
+         'controller.c','manager_catalogue.c','app_manager.c','package_source.c','txn_json.c','txn_package.c','face_pack.c','txn_store.c','txn_vfs.c','native_elf.c',
          'host_c/io_posix.c','host_c/crypto_openssl.c','tests/native_host_double.c','tests/doom_module_host.c','tests/doom_pipeline_driver.c',
          'modules/doom/doom_save.c','modules/doom/doom_format.c',str(repo/'components/stb/stb_image.c')]
 with tempfile.TemporaryDirectory(prefix='badge-doom-join-') as name:

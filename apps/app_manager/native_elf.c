@@ -199,7 +199,7 @@ am_result_t am_native_elf_check(am_bytes_t bytes,const char *app_id,const char *
 {
     bool doom=app_id && !strcmp(app_id,"doom");
     if(bytes.size>(doom?AM_DOOM_PAYLOAD_MAX:AM_NATIVE_PAYLOAD_MAX))return AM_LIMIT;
-    if(!bytes.data || bytes.size<EH || !am_managed_id(app_id) || abi!=2 || !version_valid(version))return AM_BAD_MANIFEST;
+    if(!bytes.data || bytes.size<EH || !am_managed_id(app_id) || am_data_id(app_id) || abi!=2 || !version_valid(version))return AM_BAD_MANIFEST;
     const uint8_t *p=bytes.data;image_t im={.bytes=bytes,.shoff=u32(p+32),.count=u16(p+48),.doom=doom};
     static const uint8_t ident[16]={127,'E','L','F',1,1,1};
     uint32_t phoff=u32(p+28),entry=u32(p+24);unsigned phnum=u16(p+44),strindex=u16(p+50);

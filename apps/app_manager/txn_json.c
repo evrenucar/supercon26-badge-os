@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "txn.h"
+#include "managed_apps.h"
 
 typedef struct { const uint8_t *p, *end; } cursor_t;
 static void space(cursor_t *c)
@@ -72,7 +73,7 @@ am_result_t am_manifest_parse(am_bytes_t input, am_metadata_t *m)
     }
     if(!take(&c,'}') || !end(&c) || seen!=511 || schema!=1 || !version(m) ||
        !m->abi || !m->target[0] || !m->sdk[0] || !m->loader[0] ||
-       m->size<52 || m->size>(!strcmp(m->id,"doom")?AM_DOOM_PAYLOAD_MAX:AM_PAYLOAD_MAX) || !am_token_valid(m->hash))return AM_BAD_MANIFEST;
+       m->size<52 || m->size>am_payload_limit(m->id) || !am_token_valid(m->hash))return AM_BAD_MANIFEST;
     if(!m->id[0])return AM_BAD_MANIFEST;
     for(const char *p=m->id;*p;p++)if(!((*p>='a'&&*p<='z')||(*p>='0'&&*p<='9')||*p=='_'))return AM_BAD_MANIFEST;
     return AM_OK;

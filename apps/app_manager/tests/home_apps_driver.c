@@ -133,6 +133,7 @@ static size_t inventory(const app_t **out)
     unsigned before=filesystem_writes;scanning=true;size_t n=app_manager_home_apps(out,7);scanning=false;
     assert(filesystem_writes==before && allocs==frees && !network_calls && !deferred);return n;
 }
+#ifndef AM_HOME_DRIVER_NO_MAIN
 static void seed(const char *assets)
 {
     am_workspace_t *work=calloc(1,sizeof *work);assert(work);am_host_t host;am_store_t s={.app_id="aliens",.runtime={"esp32s3","6.0.2","2.1.0",2},.work=work,.crypto=real_crypto};
@@ -167,3 +168,4 @@ int main(int argc,char **argv)
     assert(readonly_mounts==6 && normal_mounts==2 && mounts==8 && unmounts==7 && allocs==frees && !network_calls);
     am_openssl_close(&real_crypto);puts("PASS installed-only Home provider: genuine signed SpaceInv inventory and normal authenticated Open, read-only/no-create scan, no network/recovery, stable names/descriptors and stock dedup, busy-safe cleanup, uninstall refresh removes stale shortcut; SDK/loader doubled, no shared Home/device");
 }
+#endif

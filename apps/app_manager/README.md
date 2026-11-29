@@ -127,9 +127,26 @@ DWZ1. The compressed file must be 1749852 bytes with SHA256
 `d37d78d341bad67886d26aa871cbd18a9cffc20d59e6e0bf034a5d0e8486ecab`.
 Provisioning that flash data is separate from this package build and firmware OTA.
 
+## Custom Clock Faces
+
+Custom Clock Faces is a data-only add-on for the built-in Clock Faces picker;
+it has no Open action or Home shortcut. Edit `examples/clock_faces.json`, then run
+`python3 apps/app_manager/tools/pack_clock_faces.py INPUT.json --output OUT`.
+Sign the emitted manifest with the channel's external APP key and publish it as
+`clock_faces/{manifest.json,manifest.sig,payload.bin}`. Add `--clock-faces` to the
+existing channel generator to opt in; existing native sources and trust defaults
+are unchanged. Increment the pack release version for updates; each stable
+`custom-` face ID retains its own author/version. BCF1 permits four faces,
+32 commands each, 960x672 coordinates, minute updates and an 8192-byte cap.
+The helper docstring defines the drawing fields. `badge/face_store.h` is an
+entry/reload-only verified copy API; rendering never reads storage or allocates
+a transaction workspace. Current/previous/staged packs share the existing pool;
+capacity preflight can refuse an install without replacing the current pack.
+
 ## Focused host checks
 
 ```sh
+python3 apps/app_manager/tests/test_clock_faces.py
 python3 apps/app_manager/tests/test_native_target.py
 python3 apps/app_manager/tests/test_native_ui.py --compact-core14 /tmp/app-manager.pgm
 python3 apps/app_manager/tests/run_native_transactions.py "$SIGNED_SPACEINV" "$PUBLIC_PEM"

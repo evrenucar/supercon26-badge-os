@@ -6,6 +6,7 @@
 #include "controller.h"
 #include "controller_target.h"
 #include "video_asset.h"
+#include "managed_apps.h"
 
 enum { LIST_Y = TOP + 56, LIST_END = H - 72, RIGHT = 416, EDGE = W - 24 };
 typedef struct { int x, y, right, bottom; } clip_t;
@@ -67,7 +68,10 @@ static void package_size(unsigned id,const am_local_t *local,char out[24])
     bool approximate=false;uint64_t bytes;
     if(local->installed && local->size)bytes=local->size;
     else if(local->package_available && local->package_size)bytes=local->package_size;
-    else {bytes=am_catalogue[id].package_bytes_hint;approximate=true;}
+    else {
+        if(am_data_id(am_catalogue[id].id)){snprintf(out,24,"<=8 KiB");return;}
+        bytes=am_catalogue[id].package_bytes_hint;approximate=true;
+    }
     if(!strcmp(am_catalogue[id].id,"video"))bytes+=AM_VIDEO_CLIP_BYTES;
     snprintf(out,24,"%s%lu KiB",approximate?"~":"",(unsigned long)((bytes+1023)/1024));
 }
@@ -106,12 +110,13 @@ static void list(am_view_t *v, const am_local_t local[AM_COUNT])
         }
         clipped_box(list_clip, 16, y, 368, 56, selected);
         clipped_box(list_clip, 16, y, 368, 1, !selected);
-        bitmap(list_clip, am_icons[a->icon], 32, 32, 28, y + 12, 1);
+        bitmap(list_clip,a->native?am_icons[a->icon]:am_clock_faces_icon,32,32,28,y+12,1);
         int x = 76;
         char size[24];package_size(id,&local[id],size);
         int size_x=list_clip.right-(int)strlen(size)*16;
         clip_t name_clip=list_clip;name_clip.right=size_x-8;
-        clipped_text(name_clip, x, y + 8, 2, a->name, !selected);
+        int name_scale=(int)strlen(a->name)*16<=name_clip.right-x?2:1;
+        clipped_text(name_clip,x,y+8,name_scale,a->name,!selected);
         clipped_text(list_clip, size_x, y + 8, 2, size, !selected);
         clip_t version_clip = list_clip;
         if (installed && local[id].update_available) version_clip.right = 256;
@@ -145,12 +150,12 @@ static unsigned details(am_view_t *v, const am_local_t local[AM_COUNT])
     if(am_downloadable(v->selected,&local[v->selected]) && am_has_home(v->selected))
         y=paragraph(info_clip,y,"Built-in copy on Home.",2)+16;
     if (a->shot >= 0) bitmap(info_clip, a->shot<2?am_shots[a->shot]:am_native_shots[a->shot-2], 160, 112, RIGHT, y, 1);
-    else clipped_text(info_clip, RIGHT, y + 40, 2, "Preview pending", true);
+    else clipped_text(info_clip,RIGHT,y+40,2,am_data_id(a->id)?"Face pack":"Preview pending",true);
     clip_t meta = {RIGHT + 184, info_clip.y, EDGE, info_clip.bottom};
     const am_local_t empty={0};
     bool built_in=am_is_builtin(v->selected,&local[v->selected]);
     const am_local_t *p = built_in?&empty:&local[v->selected];
-    clipped_text(meta, meta.x, y, 3, built_in?"Built-in":p->installed ? "Installed" : a->native ? p->package_available?"Downloaded":"Not downloaded" : "Source only", true);
+    clipped_text(meta,meta.x,y,3,built_in?"Built-in":p->installed?"Installed":p->package_available?"Downloaded":"Not downloaded",true);
     if (p->installed) clipped_text(meta, meta.x, y + 32, 2, p->version, true);
     else if(p->package_available)clipped_text(meta,meta.x,y+32,2,p->package_version,true);
     char size[24];package_size(v->selected,p,size);clipped_text(meta,meta.x,y+64,2,size,true);
@@ -160,7 +165,8 @@ static unsigned details(am_view_t *v, const am_local_t local[AM_COUNT])
     if(p->update_available)clipped_text(meta,meta.x,y+(video || p->disabled?112:96),2,"Update available",true);
     y += 136;
     y = paragraph(info_clip, y, a->credit, 2) + 16;
-    if (p->installed) y = paragraph(info_clip, y, p->disabled?"Uninstall":"Open / Uninstall", 2) + 24;
+    if(am_data_id(a->id))y=paragraph(info_clip,y,"Use Clock Faces.",2)+24;
+    else if (p->installed) y = paragraph(info_clip, y, p->disabled?"Uninstall":"Open / Uninstall", 2) + 24;
     else if (am_downloadable(v->selected,&local[v->selected])) {
         clipped_text(info_clip, RIGHT, y, 3, "About", true);
         y = paragraph(info_clip, y + 40, p->package_available?"Package ready.":
@@ -246,7 +252,8 @@ static void progress(const char *message)
     text(32,TOP+24,3,"App Manager",true);
     network_status(32,TOP+80,2);
     text(32,TOP+136,2,message,true);
-    ui_frame(1);ui_close(); // Status is visible and the panel is off before network waits.
+    text(32,H-48,2,"Hold MENU + and MENU -: Home",true);
+    ui_frame(1);ui_close(); // Status is visible and the panel is off before storage/network waits.
 }
 static const char *action_notice(enum am_action action,am_result_t result)
 {
@@ -263,7 +270,8 @@ void app_manager_ui(void)
 {
     am_view_t v = {0};
     for(unsigned i=0;i<AM_COUNT;i++)if(am_catalogue[i].native){v.selected=i;break;}
-    ui_close();
+    if(!controller.execution_copy && !controller.lease.owner)
+        progress("Loading installed apps...");
     am_result_t started=am_target_start(&controller);
     if(started!=AM_OK && started!=AM_DISABLED)v.notice=am_controller_notice(started);
     const am_local_t *local=controller.local;
@@ -331,7 +339,7 @@ void app_manager_ui(void)
 }
 void am_manager_open_installed(unsigned id)
 {
-    if(id>=AM_COUNT)return;
+    if(id>=AM_NATIVE_COUNT)return;
     am_result_t r=am_target_start(&controller);
     if(r==AM_BUSY && !controller.opened && !controller.store.work &&
        !controller.execution_copy && !controller.lease.owner)return; // No owned context to shut down.

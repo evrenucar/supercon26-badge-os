@@ -61,7 +61,7 @@ with tempfile.TemporaryDirectory(prefix='badge-multi-app-') as tmp:
     if (prefix/'include/openssl/evp.h').exists():flags+=['-I',str(prefix/'include')]
     libraries=['-lcrypto']
     if (prefix/'lib/libcrypto.dylib').exists():libraries=['-L',str(prefix/'lib')]+libraries
-    sources=['controller.c','manager_catalogue.c','package_source.c','txn_json.c','txn_package.c',
+    sources=['controller.c','manager_catalogue.c','package_source.c','txn_json.c','txn_package.c','face_pack.c',
              'native_elf.c','txn_store.c','txn_vfs.c','host_c/io_posix.c','host_c/crypto_openssl.c',
              'tests/native_controller_driver.c']
     subprocess.run(flags+sources+libraries+['-o',str(exe)],cwd=app,check=True)

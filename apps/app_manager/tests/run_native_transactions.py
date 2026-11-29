@@ -28,7 +28,7 @@ with tempfile.TemporaryDirectory(prefix='badge-native-transactions-') as name:
     inputs.mkdir()
     for source, dest in [('manifest.json', 'manifest'), ('manifest.sig', 'signature'), ('module.elf', 'module.elf')]:
         shutil.copyfile(package / source, inputs / dest)
-    common = ['txn_json.c', 'txn_package.c', 'native_elf.c', 'txn_store.c', 'txn_vfs.c', 'package_source.c',
+    common = ['txn_json.c', 'txn_package.c','face_pack.c', 'native_elf.c', 'txn_store.c', 'txn_vfs.c', 'package_source.c',
               'host_c/io_posix.c', 'host_c/crypto_openssl.c']
     flags = ['cc', '-std=c11', '-D_POSIX_C_SOURCE=200809L', '-Wall', '-Wextra', '-Werror', '-g',
              '-fsanitize=address,undefined', '-fno-omit-frame-pointer']

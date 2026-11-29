@@ -172,6 +172,7 @@ am_result_t am_controller_refresh(am_controller_t *c)
 }
 static am_result_t launch(am_controller_t *c)
 {
+    if(!strcmp(c->store.app_id,"clock_faces"))return AM_DISABLED;
     if(!strcmp(c->store.app_id,"doom")) {
         if(!c->platform.launch_doom)return AM_DISABLED;
         am_metadata_t meta;char path[AM_PATH_MAX];

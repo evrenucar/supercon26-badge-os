@@ -33,7 +33,7 @@ with tempfile.TemporaryDirectory(prefix='badge-video-asset-') as tmp:
     if (prefix/'include/openssl/evp.h').exists():flags+=['-I',str(prefix/'include')]
     libraries=['-lcrypto']
     if (prefix/'lib/libcrypto.dylib').exists():libraries=['-L',str(prefix/'lib')]+libraries
-    sources=['video_asset.c','txn_json.c','txn_package.c','txn_store.c','txn_vfs.c','native_elf.c',
+    sources=['video_asset.c','txn_json.c','txn_package.c','face_pack.c','txn_store.c','txn_vfs.c','native_elf.c',
              'host_c/io_posix.c','host_c/crypto_openssl.c','tests/video_asset_driver.c']
     subprocess.run(flags+sources+libraries+['-o',str(exe)],cwd=app,check=True)
     root=tmp/'volume';root.mkdir()

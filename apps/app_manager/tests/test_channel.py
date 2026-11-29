@@ -25,17 +25,25 @@ assert(am_source_url_allowed(sources[2],am_video_source_config.receipt_url));
 assert(am_source_url_allowed(sources[2],am_video_source_config.signature_url));
 assert(am_source_url_allowed(sources[2],am_video_source_config.clip_url));
 assert(strstr(am_video_source_config.clip_url,"/video/assets/clip.vid"));
+#ifdef EXPECT_CLOCK_SOURCE
+assert(am_source_config_valid(&am_clock_faces_source_config));
+assert(am_clock_faces_source_config.public_key==sources[0]->public_key);
+assert(strstr(am_clock_faces_source_config.payload_url,"/clock_faces/payload.bin"));
+#else
+assert(!am_clock_faces_source_config.public_key);
+#endif
 return 0;}
 ''')
     flags = ['cc', '-std=c11', '-Wall', '-Wextra', '-Werror', '-g', '-fsanitize=address,undefined', '-I.', '-I' + str(tmp)]
-    for base, extra in [('https://channel.example/apps', []), ('https://192.0.2.1:8443/apps', ['--ca', str(ca)])]:
+    for base, extra in [('https://channel.example/apps', []), ('https://192.0.2.1:8443/apps', ['--ca', str(ca)]),
+                        ('https://channel.example/apps',['--clock-faces'])]:
         header = tmp / 'am_package_channel.h'
         subprocess.run(['python3', 'tools/configure_channel.py', '--base-url', base, '--public-key', str(public), '--output', str(header), *extra], cwd=app, check=True)
         assert b'PRIVATE KEY' not in header.read_bytes()
         obj = tmp / 'config.o';archive = tmp / 'channel.a';exe = tmp / 'check'
         subprocess.run(flags + ['-DAM_PACKAGE_CHANNEL_CONFIGURED=1', '-c', 'package_config.c', '-o', str(obj)], cwd=app, check=True)
         subprocess.run(['ar', 'rcs', str(archive), str(obj)], check=True, capture_output=True)
-        subprocess.run(flags + [str(source), str(weak), str(archive), 'package_source.c', 'txn_json.c', 'txn_package.c', 'native_elf.c', '-o', str(exe)], cwd=app, check=True)
+        subprocess.run(flags + (['-DEXPECT_CLOCK_SOURCE'] if '--clock-faces' in extra else []) + [str(source), str(weak), str(archive), 'package_source.c', 'txn_json.c', 'txn_package.c','face_pack.c', 'native_elf.c', '-o', str(exe)], cwd=app, check=True)
         subprocess.run([str(exe)], check=True, env=dict(os.environ, ASAN_OPTIONS='detect_leaks=0'))
     for base, key in [('http://channel.example/apps', public), ('https://channel.example/apps', private)]:
         result = subprocess.run(['python3', 'tools/configure_channel.py', '--base-url', base, '--public-key', str(key), '--output', str(tmp / 'invalid.h')], cwd=app, capture_output=True)

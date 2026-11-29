@@ -14,8 +14,8 @@ flags=['cc','-std=c11','-D_POSIX_C_SOURCE=200809L','-DCONFIG_ELF_LOADER=1','-DCO
 if (prefix/'include/openssl/evp.h').exists():flags+=['-I',str(prefix/'include')]
 libraries=['-lcrypto']
 if (prefix/'lib/libcrypto.dylib').exists():libraries=['-L',str(prefix/'lib')]+libraries
-sources=['controller_target.c','controller.c','manager_ui.c','manager_catalogue.c','manager_assets.c','manager_native_asset.c','app_manager.c',
-         'package_source.c','txn_json.c','txn_package.c','txn_store.c','txn_vfs.c','txn_geometry.c','native_elf.c',
+sources=['controller_target.c','controller.c','manager_ui.c','manager_catalogue.c','manager_assets.c','manager_native_asset.c','manager_face_asset.c','app_manager.c',
+         'package_source.c','txn_json.c','txn_package.c','face_pack.c','txn_store.c','txn_vfs.c','txn_geometry.c','native_elf.c',
          'host_c/io_posix.c','host_c/crypto_openssl.c','tests/home_littlefs_host.c','tests/home_apps_driver.c']
 with tempfile.TemporaryDirectory(prefix='badge-home-apps-') as name:
     tmp=Path(name);volume=tmp/'volume';volume.mkdir();objects=[]

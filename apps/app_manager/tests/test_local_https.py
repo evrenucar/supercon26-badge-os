@@ -17,7 +17,7 @@ with tempfile.TemporaryDirectory(prefix='badge-local-https-') as directory:
                    '-Wall', '-Wextra', '-Werror', '-pedantic', '-g', '-O1',
                    '-fsanitize=address,undefined', '-fno-omit-frame-pointer',
                    '-Itests/local_https_stubs', '-Itests/fetch_stubs', '-Itests/target_stubs', '-Itests/stubs',
-                   'package_source.c', 'package_config.c', 'package_http.c', 'txn_json.c', 'txn_package.c',
+                   'package_source.c', 'package_config.c', 'package_http.c', 'txn_json.c', 'txn_package.c','face_pack.c',
                    'tests/test_local_https.c', '-o', str(binary)]
         if date_check:
             command.insert(1, '-DCONFIG_MBEDTLS_HAVE_TIME_DATE=1')

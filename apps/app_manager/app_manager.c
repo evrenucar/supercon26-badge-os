@@ -44,7 +44,7 @@ static am_result_t launch_snapshot(const uint8_t *copy,size_t size,const am_meta
                                    const am_native_hackaday_t *had,const am_native_messages_t *messages)
 {
     if(initialized || resolver_active || am_native_host_live())return AM_BUSY;
-    if(!copy || ((uintptr_t)copy&3u) || !meta || size!=meta->size || !am_managed_id(meta->id))return AM_IO;
+    if(!copy || ((uintptr_t)copy&3u) || !meta || size!=meta->size || !am_managed_id(meta->id) || am_data_id(meta->id))return AM_IO;
     if(!strcmp(meta->id,"doom"))return AM_DISABLED;
     if((!strcmp(meta->id,"video"))!=(video!=NULL))return AM_DISABLED;
     if((!strcmp(meta->id,"codex_board"))!=(codex!=NULL))return AM_DISABLED;

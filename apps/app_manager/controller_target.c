@@ -11,6 +11,7 @@
 #include "native_hackaday.h"
 #include "native_messages.h"
 #include "native_doom.h"
+#include "include/badge/face_store.h"
 
 // A configured channel supplies strong public descriptors for these fixed IDs.
 const am_source_config_t am_rocks_source_config __attribute__((weak))={0};
@@ -18,6 +19,7 @@ const am_source_config_t am_codex_source_config __attribute__((weak))={0};
 const am_source_config_t am_hackaday_source_config __attribute__((weak))={0};
 const am_source_config_t am_messages_source_config __attribute__((weak))={0};
 const am_source_config_t am_doom_source_config __attribute__((weak))={0};
+const am_source_config_t am_clock_faces_source_config __attribute__((weak))={0};
 
 typedef struct {
     am_littlefs_t filesystem;am_psa_context_t crypto;
@@ -191,10 +193,12 @@ static am_result_t setup_target(am_controller_t *controller,const am_source_conf
         if(!strcmp(am_catalogue[i].id,"hackaday"))target.sources[i]=hackaday;
         if(!strcmp(am_catalogue[i].id,"messaging"))target.sources[i]=messages;
         if(!strcmp(am_catalogue[i].id,"doom"))target.sources[i]=&am_doom_source_config;
+        if(am_data_id(am_catalogue[i].id))target.sources[i]=&am_clock_faces_source_config;
     }
     target.trust=config && config->public_key?config:rocks && rocks->public_key?rocks:
         video && video->code && video->code->public_key?video->code:codex && codex->public_key?codex:
-        hackaday && hackaday->public_key?hackaday:messages && messages->public_key?messages:&am_doom_source_config;
+        hackaday && hackaday->public_key?hackaday:messages && messages->public_key?messages:
+        am_doom_source_config.public_key?&am_doom_source_config:&am_clock_faces_source_config;
     const am_source_config_t *trust=target.trust;
     target.source=(am_source_t){.config=config};target.source_ready=am_https_enabled() && am_source_config_valid(config);
     target.trust_ready=trust && trust->public_key && trust->key_size==65 && trust->public_key[0]==4;
@@ -245,4 +249,21 @@ am_result_t am_target_home_inventory(unsigned wanted,bool installed[AM_COUNT])
     release(&target,s.work);
     if(r!=AM_OK)memset(installed,0,sizeof(bool)*AM_COUNT);
     return r;
+}
+bool app_manager_clock_faces_load(void *out,size_t capacity,size_t *size)
+{
+    if(size)*size=0;
+    if(!out || !size || !capacity)return false;
+    if(capacity>BADGE_FACE_PACK_MAX_BYTES)capacity=BADGE_FACE_PACK_MAX_BYTES;
+    am_platform_t p;am_result_t r=default_target(NULL,&p);
+    if(r!=AM_OK || !p.assigned)return false;
+    am_store_t s={.app_id="clock_faces",.runtime={"esp32s3","6.0.2","2.1.0",2}};
+    s.work=allocate(&target,sizeof *s.work,false);if(!s.work)return false;
+    r=open_store_mode(&target,&s,NULL,NULL,true);
+    if(r==AM_OK)r=am_littlefs_select(&target.filesystem,&s,"clock_faces",false);
+    if(r==AM_OK)r=am_store_copy_data(&s,out,capacity,size);
+    am_result_t closed=close_store(&target);if(closed!=AM_OK)r=closed;
+    release(&target,s.work);
+    if(r!=AM_OK)*size=0;
+    return r==AM_OK;
 }

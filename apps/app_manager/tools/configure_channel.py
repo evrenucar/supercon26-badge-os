@@ -13,6 +13,7 @@ parser.add_argument('--public-key', required=True, type=Path)
 parser.add_argument('--ca', type=Path, help='PEM CA for the existing local IPv4:8443 verifier')
 parser.add_argument('--redirect-host', help='Optional public HTTPS redirect host')
 parser.add_argument('--output', required=True, type=Path)
+parser.add_argument('--clock-faces', action='store_true', help='Include the signed Custom Clock Faces data bundle')
 args = parser.parse_args()
 base = args.base_url.rstrip('/')
 url = urlsplit(base)
@@ -47,9 +48,11 @@ symbols = {'aliens': 'am_app_source_config', 'rocks': 'am_rocks_source_config',
            'video': 'video_code', 'codex_board': 'am_codex_source_config',
            'hackaday': 'am_hackaday_source_config', 'messaging': 'am_messages_source_config',
            'doom': 'am_doom_source_config'}
+if args.clock_faces:
+    symbols['clock_faces']='am_clock_faces_source_config'
 for app, symbol in symbols.items():
     fields = [f'.{field}={quote(base + "/" + app + "/" + name)}' for field, name in
-              [('manifest_url', 'manifest.json'), ('signature_url', 'manifest.sig'), ('payload_url', 'module.elf')]]
+              [('manifest_url', 'manifest.json'), ('signature_url', 'manifest.sig'), ('payload_url', 'payload.bin' if app=='clock_faces' else 'module.elf')]]
     fields += ['.public_key=channel_key', '.key_size=65']
     if local:
         fields += ['.local_authority=' + quote(url.netloc), '.tls_ca_pem=channel_ca']
@@ -63,4 +66,4 @@ if len((base + '/codex_board/manifest.json').encode()) > 2048:
     parser.error('Generated package URLs exceed the existing 2048-byte limit')
 args.output.parent.mkdir(parents=True, exist_ok=True)
 args.output.write_text('\n'.join(lines) + '\n')
-print('Generated public channel configuration for seven apps:', args.output)
+print(f'Generated public channel configuration for {len(symbols)} packages:',args.output)

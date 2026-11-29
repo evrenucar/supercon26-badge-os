@@ -1,5 +1,6 @@
 #include "manager_ui.h"
 #include <string.h>
+#include "managed_apps.h"
 
 // Metadata and pre-rendered bitmap assets never reference optional app descriptors.
 const am_entry_t am_catalogue[AM_COUNT] = {
@@ -17,6 +18,8 @@ const am_entry_t am_catalogue[AM_COUNT] = {
      "Badge OS / Hackaday", 5, -1, true},
     {"video", "Video", 4880, "Play a short monochrome clip.",
      "Badge OS", 6, -1, true},
+    {"clock_faces", "Custom Clock Faces", 0, "Extra faces for Clock Faces.",
+     "Face pack", 0, -1, false},
 };
 
 static unsigned home_mask;
@@ -30,8 +33,8 @@ void am_home_add(const char *name)
 bool am_has_home(unsigned id) { return id<AM_COUNT && (home_mask&(1u<<id)); }
 bool am_downloadable(unsigned id,const am_local_t *local)
 {
-    return id<AM_COUNT && am_catalogue[id].native && (!am_has_home(id) || !strcmp(am_catalogue[id].id,"aliens") ||
-        local->installed || local->package_available || local->fetch_available);
+    return id<AM_COUNT && (am_data_id(am_catalogue[id].id) || (am_catalogue[id].native && (!am_has_home(id) || !strcmp(am_catalogue[id].id,"aliens") ||
+        local->installed || local->package_available || local->fetch_available)));
 }
 bool am_is_builtin(unsigned id,const am_local_t *local)
 { return am_has_home(id) && !am_downloadable(id,local); }
@@ -67,11 +70,11 @@ size_t am_actions(unsigned selected, const am_local_t *local, bool ready, am_act
     const am_entry_t *entry = &am_catalogue[selected];
     if(!am_downloadable(selected,local)){out[0]=(am_action_t){AM_DETAILS,"Details",true};return 1;}
     if (local->installed) {
-        out[n++] = (am_action_t){AM_OPEN, "Open", ready && !local->disabled};
+        if(entry->native)out[n++] = (am_action_t){AM_OPEN, "Open", ready && !local->disabled};
         bool available=ready && (local->fetch_available || (local->package_available && local->update_available));
         out[n++] = (am_action_t){AM_UPDATE,local->update_available?"Update":"Check for update",available};
-        out[n++] = (am_action_t){AM_UNINSTALL, "Uninstall", ready};
-    } else if (entry->native) {
+        out[n++] = (am_action_t){AM_UNINSTALL,entry->native?"Uninstall":"Remove",ready};
+    } else {
         bool available=ready && !local->disabled && (local->package_available || local->fetch_available);
         out[n++] = (am_action_t){AM_INSTALL,"Install",available};
     }

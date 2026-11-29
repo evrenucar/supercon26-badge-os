@@ -7,7 +7,7 @@ import tempfile
 
 app = Path(__file__).resolve().parents[1]
 sources = ["controller.c", "controller_target.c", "target_profile.c", "manager_catalogue.c", "native_elf.c",
-           "txn_json.c", "txn_package.c", "txn_store.c", "txn_geometry.c", "txn_littlefs.c",
+           "txn_json.c", "txn_package.c", "face_pack.c", "txn_store.c", "txn_geometry.c", "txn_littlefs.c",
            "package_source.c", "package_config.c", "package_http.c", "video_source.c", "video_asset.c",
            "tests/test_target_controller.c"]
 with tempfile.TemporaryDirectory(prefix="badge-native-target-") as directory:

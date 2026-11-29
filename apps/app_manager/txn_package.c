@@ -1,6 +1,7 @@
 #include <string.h>
 #include "txn.h"
 #include "native_elf.h"
+#include "managed_apps.h"
 
 // Canonical DER P-256 signatures map to PSA's public fixed-width r || s encoding.
 am_result_t am_signature_raw(am_bytes_t signature, uint8_t out[64])
@@ -42,17 +43,24 @@ am_result_t am_package_integrity(const am_crypto_t *crypto,am_package_t p,am_met
     am_result_t r=am_package_receipt(crypto,p.manifest,p.signature,meta,token);
     if(r!=AM_OK)return r;
     // Only the authenticated Doom identity receives its measured larger budget.
-    size_t cap=!strcmp(meta->id,"doom")?AM_DOOM_PAYLOAD_MAX:AM_PAYLOAD_MAX;
+    size_t cap=am_payload_limit(meta->id);
     if(!p.payload.data || p.payload.size<52 || p.payload.size>cap)return AM_BAD_MANIFEST;
     uint8_t digest[32];char actual[65];
     r=crypto->sha256(crypto->context,p.payload.data,p.payload.size,digest);
     if(r!=AM_OK)return r;
     hex(digest,actual);
     if(meta->size!=p.payload.size || strcmp(meta->hash,actual))return AM_BAD_HASH;
+    if(am_data_id(meta->id)) {
+        // Retain authenticated future-format receipts as disabled; incoming ones cannot activate.
+        if(meta->abi!=1)return AM_OK;
+        return badge_face_pack_decode(p.payload.data,p.payload.size,NULL)?AM_OK:AM_BAD_MANIFEST;
+    }
     return am_native_elf_check(p.payload,meta->id,meta->version,meta->abi);
 }
 bool am_package_compatible(const am_metadata_t *m,const am_runtime_t *runtime)
 {
+    if(am_data_id(m->id))return m->abi==1 && !strcmp(m->target,"clock_faces") &&
+        !strcmp(m->sdk,"data") && !strcmp(m->loader,"none");
     // The selected native ABI/toolchain; no general SDK compatibility claim.
     return m->abi==2 && runtime->abi==2 && !strcmp(m->target,"esp32s3") &&
         !strcmp(runtime->target,m->target) && !strcmp(m->sdk,"6.0.2") && !strcmp(runtime->sdk,m->sdk) &&

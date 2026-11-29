@@ -70,7 +70,7 @@ am_result_t am_source_fetch(am_source_t *s,const am_crypto_t *crypto,const am_ru
     const char *urls[]={s->config->manifest_url,s->config->signature_url,s->config->payload_url};
     bool doom=!strcmp(id,"doom");if(doom && !s->doom_payload)return AM_IO;
     uint8_t *buffers[]={s->bytes->manifest,s->bytes->signature,doom?s->doom_payload:s->bytes->payload};
-    size_t caps[]={AM_MANIFEST_MAX,AM_SIGNATURE_MAX,doom?AM_DOOM_PAYLOAD_MAX:AM_PAYLOAD_SIZE};size_t sizes[3]={0};
+    size_t caps[]={AM_MANIFEST_MAX,AM_SIGNATURE_MAX,am_payload_limit(id)};size_t sizes[3]={0};
     for(unsigned i=0;i<3;i++) {
         if(cancel(owner))return AM_CANCELLED;
         am_result_t r=get(context,urls[i],buffers[i],caps[i],&sizes[i]);

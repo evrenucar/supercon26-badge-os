@@ -24,7 +24,7 @@ with tempfile.TemporaryDirectory(prefix='badge-video-pipeline-') as tmp:
     libraries=['-lcrypto']
     if (prefix/'lib/libcrypto.dylib').exists():libraries=['-L',str(prefix/'lib')]+libraries
     sources=['controller.c','manager_catalogue.c','app_manager.c','native_host.c','native_codex.c','native_hackaday.c','native_messages.c','native_doom.c','native_video_target.c',
-        'video_asset.c','video_source.c','package_source.c','package_http.c','txn_json.c','txn_package.c',
+        'video_asset.c','video_source.c','package_source.c','package_http.c','txn_json.c','txn_package.c','face_pack.c',
         'txn_store.c','txn_vfs.c','native_elf.c','host_c/io_posix.c','host_c/crypto_openssl.c',
         'modules/video/vid2.c','modules/video/video_playback.c',
         'tests/native_host_double.c','tests/video_https_double.c','tests/video_module_host.c','tests/video_pipeline_driver.c',

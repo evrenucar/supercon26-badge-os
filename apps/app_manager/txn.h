@@ -75,6 +75,7 @@ am_result_t am_store_uninstall(am_store_t *); // App data is never an operation 
 // Caller provides a private aligned copy and retains lease through module execution AND deinit.
 // Same task releases; install/recovery/unmount remain BUSY while the lease holds the lock.
 am_result_t am_store_snapshot(am_store_t *,am_metadata_t *,uint8_t *,size_t,am_lease_t *);
+am_result_t am_store_copy_data(am_store_t *,uint8_t *,size_t,size_t *); // Verified data only; no retained lease or writes.
 am_result_t am_store_release(am_store_t *,am_lease_t *);
 am_result_t am_store_read_lease(am_store_t *,am_lease_t *); // Private read capability; no package execution.
 am_result_t am_store_doom_open(am_store_t *,am_metadata_t *,am_lease_t *,char[AM_PATH_MAX]);

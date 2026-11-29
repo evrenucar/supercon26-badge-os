@@ -3,7 +3,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-enum { AM_COUNT = 7, AM_ICON_BYTES = 128, AM_SHOT_BYTES = 2240 };
+enum { AM_NATIVE_COUNT=7, AM_COUNT=8, AM_ICON_BYTES=128, AM_SHOT_BYTES=2240 };
 typedef struct {
     const char *id, *name;
     uint32_t package_bytes_hint; // Curated ELF estimate; verified receipt sizes take priority.
@@ -27,7 +27,8 @@ enum am_action { AM_INSTALL, AM_OPEN, AM_UPDATE, AM_UNINSTALL, AM_DETAILS, AM_FE
 typedef struct { enum am_action kind; const char *label; bool enabled; } am_action_t;
 
 extern const am_entry_t am_catalogue[AM_COUNT];
-extern const uint8_t am_icons[AM_COUNT][AM_ICON_BYTES];
+extern const uint8_t am_icons[AM_NATIVE_COUNT][AM_ICON_BYTES];
+extern const uint8_t am_clock_faces_icon[AM_ICON_BYTES];
 extern const uint8_t am_shots[2][AM_SHOT_BYTES];
 extern const uint8_t am_native_shots[1][AM_SHOT_BYTES];
 void am_home_reset(void);

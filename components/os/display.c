@@ -27,6 +27,7 @@ static SemaphoreHandle_t lock;       // one panel user at a time: apps draw from
 static const char *bar_app = "Home"; // the name in the top bar
 static const char *bar_info, *bar_credit;
 static EXT_RAM_BSS_ATTR uint8_t info_fb[PLANE];
+static bool fullscreen; // opt-in per app; protected by lock, reset on every app transition
 static bool info_visible; // protected by lock; card pixels are independent of app/background drawing
 static const char *keys[4];          // ui_keys: what BTN_PLUS, BTN_MINUS, BTN_A, BTN_B do now
 volatile bool in_app;                // an app is running: MENU + and MENU - held together go home
@@ -119,6 +120,13 @@ void ui_keys(const char *plus, const char *minus, const char *a, const char *b)
     keys[BTN_PLUS] = plus, keys[BTN_MINUS] = minus, keys[BTN_A] = a, keys[BTN_B] = b;
 }
 
+void ui_set_fullscreen(bool enabled)
+{
+    xSemaphoreTake(lock, portMAX_DELAY);
+    fullscreen = enabled && in_app;
+    xSemaphoreGive(lock);
+}
+
 // The pull in flight done, the session closed. Under the lock.
 static void panel_off(void)
 {
@@ -155,7 +163,7 @@ void ui_frame(int unused)
     (void)unused;
     xSemaphoreTake(lock, portMAX_DELAY);
     if (info_visible) { xSemaphoreGive(lock); ms(1); return; }
-    draw_bar(fb, keys);
+    if (!fullscreen) draw_bar(fb, keys);
     frame(fb);
     xSemaphoreGive(lock);
 }
@@ -244,7 +252,7 @@ static void show_info(int timeout_ms, const volatile bool *dismiss)
     xSemaphoreTake(lock, portMAX_DELAY);
     info_visible = false;
     if (timeout_ms < 0) { // runtime Info restores the latest app frame; launch Info is followed by the existing wipe
-        draw_bar(fb, keys);
+        if (!fullscreen) draw_bar(fb, keys);
         frame(fb);
         panel_off();
     }
@@ -274,6 +282,7 @@ void os_app(const app_t *app, const app_info_t *info)
     bar_info = info ? info->info : NULL;
     bar_credit = info ? info->credit : NULL;
     in_app = app != NULL;
+    ui_set_fullscreen(false);
 }
 
 void display_init(void)

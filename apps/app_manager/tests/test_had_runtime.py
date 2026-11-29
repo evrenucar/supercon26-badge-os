@@ -7,7 +7,7 @@ flags=['cc','-std=c11','-D_POSIX_C_SOURCE=200809L','-Dtime=am_test_time','-DCONF
        '-Itests/had_stubs','-Itests/native_host_stubs','-Itests/local_https_stubs','-Itests/stubs','-I.',
        '-Imodules/hackaday','-I'+str(repo/'components/os/include'),'-I'+str(repo/'components/stb')]
 sources=['native_host.c','native_codex.c','native_hackaday.c','native_messages.c','native_doom.c','native_had_target.c','native_had_http.c',
-         'native_had_decode.c','native_had_url.c','package_http.c','package_source.c','txn_json.c','txn_package.c','native_elf.c',
+         'native_had_decode.c','native_had_url.c','package_http.c','package_source.c','txn_json.c','txn_package.c','face_pack.c','native_elf.c',
          'tests/native_host_double.c','tests/had_sdk_double.c','tests/test_had_runtime.c','tests/had_module_host.c',
          'modules/hackaday/had_native_controller.c','modules/hackaday/had_feed_port.c','modules/hackaday/had_format.c',
          str(repo/'components/stb/stb_image.c')]

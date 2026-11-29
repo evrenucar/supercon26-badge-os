@@ -15,7 +15,7 @@ if (prefix/'lib/libcrypto.dylib').exists():libraries=['-L',str(prefix/'lib')]+li
 with tempfile.TemporaryDirectory(prefix='badge-codex-pipeline-') as name:
     tmp=Path(name);root=tmp/'volume';root.mkdir();raw=tmp/'public.raw'
     der=subprocess.check_output(['openssl','pkey','-pubin','-in',str(public),'-outform','DER']);assert der[-65]==4;raw.write_bytes(der[-65:])
-    extra=['controller.c','manager_catalogue.c','app_manager.c','package_source.c','txn_json.c','txn_package.c',
+    extra=['controller.c','manager_catalogue.c','app_manager.c','package_source.c','txn_json.c','txn_package.c','face_pack.c',
            'txn_store.c','txn_vfs.c','native_elf.c','host_c/io_posix.c','host_c/crypto_openssl.c','tests/codex_pipeline_driver.c']
     binary=tmp/'test';subprocess.run(cb.flags+cb.compile_objects(tmp,extra)+libraries+['-o',str(binary)],cwd=app,check=True)
     for ident in ['codex_board','aliens']:

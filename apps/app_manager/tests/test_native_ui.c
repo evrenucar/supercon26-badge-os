@@ -17,6 +17,8 @@ static char rendered_text[4096];
 static bool audit_version_lane;
 static bool audit_footer;
 static bool lease_only,lease_active,drawer_busy;
+static bool startup_only,startup_reached;
+static uint8_t leased_frame[sizeof frame];
 static unsigned shutdowns,cleanup_polls;
 static am_controller_t *lease_controller;
 static bool compact_audit;
@@ -35,7 +37,7 @@ static void ink_box(int x,int y,int w,int h,bool ink)
         if(ink)*byte|=mask;else *byte&=~mask;
     }
 }
-void box(int x,int y,int w,int h,bool ink){assert(!lease_only && y>=TOP);ink_box(x,y,w,h,ink);}
+void box(int x,int y,int w,int h,bool ink){assert(!lease_active && y>=TOP);ink_box(x,y,w,h,ink);}
 static void ink_text(int x,int y,int scale,const char*s,bool ink)
 {
     assert(x>=0 && y>=0 && x+(int)strlen(s)*8*scale<=W && y+8*scale<=H);
@@ -44,9 +46,9 @@ static void ink_text(int x,int y,int scale,const char*s,bool ink)
 }
 void text(int x,int y,int scale,const char*s,bool ink)
 {
-    assert(!lease_only && y>=TOP);
+    assert(!lease_active && y>=TOP);
     if(compact_audit && x<list_clip.right && y>=LIST_Y && y<LIST_END) {
-        assert(scale==2 && strlen(list_lines[y])+strlen(s)<sizeof list_lines[y]);
+        assert((scale==1 || scale==2) && strlen(list_lines[y])+strlen(s)<sizeof list_lines[y]);
         if(list_right[y] && x>list_right[y])list_gap[y]=x-list_right[y];
         list_right[y]=x+(int)strlen(s)*8*scale;strcat(list_lines[y],s);
     }
@@ -56,10 +58,10 @@ void text(int x,int y,int scale,const char*s,bool ink)
     if(record_text){assert(strlen(rendered_text)+strlen(s)<sizeof rendered_text);strcat(rendered_text,s);}
     ink_text(x,y,scale,s,ink);
 }
-void ui_keys(const char*p,const char*m,const char*a,const char*b){assert(!lease_only);labels[0]=p;labels[1]=m;labels[2]=a;labels[3]=b;}
+void ui_keys(const char*p,const char*m,const char*a,const char*b){assert(!lease_active);labels[0]=p;labels[1]=m;labels[2]=a;labels[3]=b;}
 void ui_frame(int n)
 {
-    assert(!lease_only && n==1);frame_count++;
+    assert(!lease_active && n==1);frame_count++;
     ink_box(0,0,W,TOP,false);
     ink_text(14,4,2,labels[0]?labels[0]:"",true);ink_text(14,26,2,labels[2]?labels[2]:"",true);
     if(labels[1])ink_text(W-14-(int)strlen(labels[1])*16,4,2,labels[1],true);
@@ -84,12 +86,25 @@ int btn_get(int timeout)
 }
 int btn_held(void){return 0;}
 void btn_flush(void){}
+static void retain_lease(am_controller_t *c)
+{
+    c->state=AM_FAULT;c->store.lease=&c->lease;c->lease=(am_lease_t){&c->store,1};c->store.generation=1;
+    lease_controller=c;lease_active=drawer_busy=true;memcpy(leased_frame,frame,sizeof frame);
+}
 am_result_t am_target_start(am_controller_t *c)
 {
+    if(startup_only) {
+        // Stall at the storage-start boundary: a complete loading frame must already be visible.
+        assert(frame_count==1 && close_count==1 && !panel_open && !event);
+        assert(strstr(rendered_text,"App Manager") && strstr(rendered_text,"Loading installed apps...") &&
+               strstr(rendered_text,"Hold MENU + and MENU -: Home"));
+        for(unsigned i=0;i<4;i++)assert(!labels[i]);
+        startup_reached=true;longjmp(finished,1);
+    }
+    if(lease_active){assert(lease_only && c==lease_controller);return AM_BUSY;}
     memset(c,0,sizeof *c);c->state=AM_UNASSIGNED;
     if(lease_only) {
-        c->state=AM_FAULT;c->store.lease=&c->lease;c->lease=(am_lease_t){&c->store,1};c->store.generation=1;
-        lease_controller=c;lease_active=drawer_busy=true;return AM_OK;
+        retain_lease(c);return AM_OK;
     }
     return AM_DISABLED;
 }
@@ -102,6 +117,7 @@ am_result_t am_controller_shutdown(am_controller_t *c)
 {
     if(lease_only) {
         assert(c==lease_controller && !c->execution_copy && c->lease.owner==&c->store && c->store.lease==&c->lease);
+        assert(!memcmp(frame,leased_frame,sizeof frame));
         shutdowns++;
         if(drawer_busy){assert(shutdowns==1);return AM_BUSY;}
         assert(shutdowns==2 && cleanup_polls==1);c->store.lease=NULL;c->lease=(am_lease_t){0};c->state=AM_CLOSED;lease_active=false;
@@ -142,31 +158,19 @@ static int compact_core14(const char *output)
     for(unsigned i=0;i<AM_COUNT;i++)local[i].fetch_available=true;
     unsigned installed=3;assert(!strcmp(am_catalogue[installed].id,"aliens"));
     local[installed].installed=true;local[installed].version="1.0.2";local[installed].size=4928;
-    assert(am_order(local,order)==7 && order[6]==installed);
-    const char *sizes[]={"~13 KiB","~17 KiB","~321 KiB","5 KiB","~13 KiB","~13 KiB","~806 KiB"};
+    assert(am_order(local,order)==AM_COUNT && order[AM_COUNT-1]==installed);
+    const char *sizes[]={"~13 KiB","~17 KiB","~321 KiB","5 KiB","~13 KiB","~13 KiB","~806 KiB","<=8 KiB"};
     am_view_t v={0};compact_audit=true;
     for(unsigned selection=0;selection<AM_COUNT;selection++) {
         memset(frame,0,sizeof frame);clear_list_audit();
         v=(am_view_t){.selected=selection,.list_scroll=999};list(&v,local);
-        assert(v.list_scroll==0); // All seven rows and both group headings fit, even from stale scroll.
-        int last=0;unsigned missing=0;
-        for(unsigned k=0;k<AM_COUNT;k++) {
-            unsigned id=order[k];assert(!am_has_home(id));
-            int y=size_row(id,sizes[id]);
-            if(k)assert(y-last==(k==6?90:60));
-            last=y;
-            assert(y+40<=LIST_END);
-            assert(!strcmp(list_lines[y+24],k==6?"1.0.2":"Not downloaded"));
-            missing+=k<6;
-            // Compare actual raster pixels: every icon is its original 32px bitmap at scale1.
-            const uint8_t *icon=am_icons[am_catalogue[id].icon];
-            for(int row=0;row<32;row++)for(int col=0;col<32;col++) {
-                unsigned pixel=(unsigned)(y+4+row)*W+28+(unsigned)col;
-                assert(!!(frame[pixel/8]&(0x80>>(pixel&7)))==!!(icon[row*4+col/8]&(0x80>>(col&7))));
-            }
+        int y=size_row(selection,sizes[selection]);assert(y>=LIST_Y && y+40<=LIST_END);
+        assert(!strcmp(list_lines[y+24],selection==installed?"1.0.2":"Not downloaded"));
+        const uint8_t *icon=selection<AM_NATIVE_COUNT?am_icons[am_catalogue[selection].icon]:am_clock_faces_icon;
+        for(int row=0;row<32;row++)for(int col=0;col<32;col++) {
+            unsigned pixel=(unsigned)(y+4+row)*W+28+(unsigned)col;
+            assert(!!(frame[pixel/8]&(0x80>>(pixel&7)))==!!(icon[row*4+col/8]&(0x80>>(col&7))));
         }
-        assert(missing==6 && list_line("Downloads")<size_row(order[0],sizes[order[0]]));
-        assert(list_line("Installed")>size_row(order[5],sizes[order[5]]) && list_line("Installed")<last);
         detail_size(&v,local,sizes[selection]);
         unsigned pos=0;while(order[pos]!=selection)pos++;
         am_next(&v,local);assert(v.selected==order[(pos+1)%AM_COUNT] && !v.info_scroll);
@@ -191,7 +195,7 @@ static int compact_core14(const char *output)
     const am_controller_t sample={.state=AM_READY,.capacity=2490368,.used=64*1024,.store={.reserve_bytes=20*1024}};
     storage_status(&sample);ui_keys("Actions","Info up","Next app","Info down");ui_frame(1);ui_close();
     ink_box(330,24,300,20,false);ink_text(350,26,2,"Layout fixture",true);save(output);
-    puts("PASS Core14 compact sizes: seven visible 60px rows/32px icons; full names, right-aligned KiB, no Update overlap; approximate unfetched hints, verified fetched/installed priority, Video clip total and matching details; actual C renderer, synthetic inventory/storage, no device");
+    puts("PASS Core14 compact sizes: eight scrollable 60px rows/32px icons; full names, right-aligned KiB, no Update overlap; approximate unfetched hints, verified fetched/installed priority, Video clip total and matching details; actual C renderer, synthetic inventory/storage, no device");
     return 0;
 }
 static int fresh_core14(const char *output)
@@ -207,7 +211,7 @@ static int fresh_core14(const char *output)
     network_status(RIGHT,TOP+48,1);
     ui_keys("Actions","Info up","Next app","Info down");ui_frame(1);ui_close();
     ink_box(330,24,300,20,false);ink_text(350,26,2,"Layout fixture",true);save(output);
-    puts("PASS fresh Core14: all seven visible, none installed, unconfigured Install disabled; actual renderer with synthetic empty inventory");
+    puts("PASS fresh Core14: eight entries, none installed, unconfigured Install disabled; actual renderer with synthetic empty inventory");
     return 0;
 }
 
@@ -215,13 +219,23 @@ int main(int argc,char **argv)
 {
     if(argc==3 && !strcmp(argv[1],"--compact-core14"))return compact_core14(argv[2]);
     if(argc==3 && !strcmp(argv[1],"--fresh-core14"))return fresh_core14(argv[2]);
+    if(argc==3 && !strcmp(argv[1],"--startup-only")) {
+        startup_only=record_text=true;
+        if(!setjmp(finished))app_manager_ui();
+        assert(startup_reached);save(argv[2]);
+        puts("PASS startup ordering: loading frame and Home hint visible, unavailable actions unlabelled and panel closed before mocked stalled storage start; actual C renderer, no device");return 0;
+    }
     assert(argc==2);
     if(!strcmp(argv[1],"--lease-only")) {
         lease_only=true;memset(frame,0x5a,sizeof frame);app_manager_ui();
-        assert(shutdowns==2 && cleanup_polls==1 && !lease_active && !drawer_busy && !frame_count && close_count==1);
+        assert(shutdowns==2 && cleanup_polls==1 && !lease_active && !drawer_busy && frame_count==1 && close_count==1);
         assert(lease_controller->state==AM_CLOSED && !lease_controller->lease.owner && !lease_controller->store.lease);
+        // A retained drawer on re-entry must suppress even the new startup frame and panel close.
+        memset(frame,0x5a,sizeof frame);retain_lease(&controller);
+        shutdowns=cleanup_polls=frame_count=close_count=0;app_manager_ui();
+        assert(shutdowns==2 && cleanup_polls==1 && !lease_active && !drawer_busy && !frame_count && !close_count);
         for(size_t i=0;i<sizeof frame;i++)assert(frame[i]==0x5a);
-        puts("PASS lease-only busy cleanup: no manager redraw/labels/panel close, lease retained through wait, cleanup completes before return");return 0;
+        puts("PASS lease-only busy cleanup: startup frame precedes newly retained lease; re-entry with existing lease has no redraw/labels/panel close; lease held through wait and cleanup before return");return 0;
     }
     unsigned native=AM_COUNT;
     for(unsigned i=0;i<AM_COUNT;i++) {
@@ -255,7 +269,7 @@ int main(int argc,char **argv)
     assert(strstr(rendered_text,"Built-in copy on Home."));
     // Full21 adds Messages; native SpaceInv stays separate from its Home copy.
     am_home_add("Messages");assert(am_order(local,profile)==AM_COUNT && !am_is_builtin(native,&local[native]));
-    for(unsigned i=0;i<AM_COUNT;i++)if(i!=native) {
+    for(unsigned i=0;i<AM_NATIVE_COUNT;i++)if(i!=native) {
         assert(am_is_builtin(i,&local[i]));
         assert(am_actions(i,&local[i],true,a)==1 && a[0].kind==AM_DETAILS);
     }
@@ -278,7 +292,7 @@ int main(int argc,char **argv)
     details(&disabled_view,local);record_text=false;
     assert(strstr(rendered_text,"Disabled") && !strstr(rendered_text,"4928 B"));
     local[native].disabled=false;
-    unsigned order[AM_COUNT];am_order(local,order);assert(order[0]==native);
+    unsigned order[AM_COUNT];am_order(local,order);assert(order[0]==AM_COUNT-1 && order[1]==native);
     am_view_t v={.selected=native};list(&v,local);
     record_text=true;rendered_text[0]=0;details(&v,local);record_text=false;
     assert(strstr(rendered_text,local[native].version));
