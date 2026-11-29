@@ -104,18 +104,21 @@ void messages_sdk_phone_check(void)
 }
 int btn_get(int timeout)
 {
+    if(timeout==-1)messages_sdk.info_cards++;
+    if(timeout==3000)messages_sdk.intro_cards++;
     int result=nh_core_btn_get(timeout);if(timeout!=1000)return result;
     unsigned step=++messages_sdk.reader_keys;
     if(!strncmp(test_mode,"options-",8)) {
-        bool fail=!strcmp(test_mode,"options-fail"),cancel=!strcmp(test_mode,"options-cancel");
+        bool fail=!strcmp(test_mode,"options-fail"),cancel=!strcmp(test_mode,"options-cancel") || !strcmp(test_mode,"options-info");
         if(step==1)return BTN_A;
         if(step==2)return BTN_MINUS;
-        if(step==3)return BTN_PLUS;
+        if(step==3)return !strcmp(test_mode,"options-info")?BTN_PLUS:BTN_A;
         if(step==4)return cancel?BTN_MINUS:BTN_B;
         if(fail && step==5)return BTN_MINUS;
         unsigned done=fail?6:5;
         if(step==done) {
             assert(!messages_sdk.reads && !messages_sdk.writes && !messages_sdk.servers);
+            if(!strcmp(test_mode,"options-info"))assert(messages_sdk.info_cards==1);
             assert(messages_sdk.activity_writes==(unsigned)!cancel);
             assert(msg_activity==(!fail&&!cancel));
             messages_sdk.available=false;return -1; // Simulate original unavailable-store exit after inspecting Options.

@@ -58,7 +58,7 @@ with tempfile.TemporaryDirectory(prefix='badge-messages-join-') as name:
     assert call('open','old-host')['launched']==1 and files(root)==before and shared.read_bytes()==stored
     if json.loads((assets/'manifest.json').read_text())['version']=='1.0.0':
         assert call('open','old-module')['launched']==1 and files(root)==before and shared.read_bytes()==stored
-    for scenario in ['options-cancel','options-fail','options-save']:
+    for scenario in ['options-cancel','options-fail','options-save','options-info']:
         assert call('open',scenario)['launched']==1 and files(root)==before and shared.read_bytes()==stored
     for mode in ['phone','failure']:
         r=call('open',mode,9);assert r['reset'] and r['pinned'] and files(root)==before

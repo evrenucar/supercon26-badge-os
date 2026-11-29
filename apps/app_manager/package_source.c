@@ -58,6 +58,28 @@ am_result_t am_source_cached(const am_source_t *s,am_package_t *package)
     if(!s || !s->valid)return AM_DISABLED;
     *package=s->package;return AM_OK;
 }
+// Signed release metadata only. Never asks for payload_url or publishes package spans.
+am_result_t am_source_check(const am_source_config_t *config,const char *id,const am_crypto_t *crypto,
+    const am_runtime_t *runtime,am_source_get_t get,void *context,bool (*cancel)(void *),void *owner,
+    am_receipt_bytes_t *bytes,am_metadata_t *meta)
+{
+    if(!am_source_config_valid(config) || !am_managed_id(id))return AM_DISABLED;
+    if(!get || !cancel || !bytes || !meta || !runtime)return AM_IO;
+    uint8_t *buffers[]={bytes->manifest,bytes->signature};
+    const size_t caps[]={sizeof bytes->manifest,sizeof bytes->signature};size_t sizes[2]={0};
+    const char *urls[]={config->manifest_url,config->signature_url};
+    for(unsigned i=0;i<2;i++) {
+        if(cancel(owner))return AM_CANCELLED;
+        am_result_t r=get(context,urls[i],buffers[i],caps[i],&sizes[i]);
+        if(r!=AM_OK)return r;
+        if(!sizes[i] || sizes[i]>caps[i])return AM_LIMIT;
+    }
+    if(cancel(owner))return AM_CANCELLED;
+    char token[65];am_result_t r=am_package_receipt(crypto,(am_bytes_t){buffers[0],sizes[0]},
+        (am_bytes_t){buffers[1],sizes[1]},meta,token);
+    if(r==AM_OK && (strcmp(meta->id,id) || !am_package_compatible(meta,runtime)))r=AM_DISABLED;
+    return r;
+}
 am_result_t am_source_fetch(am_source_t *s,const am_crypto_t *crypto,const am_runtime_t *runtime,
                             am_source_get_t get,void *context,bool (*cancel)(void *),void *owner)
 {

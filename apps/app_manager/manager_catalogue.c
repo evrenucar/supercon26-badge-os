@@ -41,11 +41,11 @@ bool am_downloadable(unsigned id,const am_local_t *local)
 bool am_is_builtin(unsigned id,const am_local_t *local)
 { return am_has_home(id) && !am_downloadable(id,local); }
 unsigned am_group(unsigned id,const am_local_t *local)
-{ return am_is_builtin(id,local)?2u:local->installed?1u:0u; }
+{ return am_is_builtin(id,local)?3u:local->installed?(local->update_available?0u:2u):1u; }
 unsigned am_order(const am_local_t local[AM_COUNT], unsigned order[AM_COUNT])
 {
     unsigned n = 0;
-    for (unsigned group = 0; group < 3; group++)
+    for (unsigned group = 0; group < 4; group++)
         for (unsigned i = 0; i < AM_COUNT; i++)
             if ((am_downloadable(i,&local[i]) || am_has_home(i)) && am_group(i,&local[i])==group) order[n++] = i;
     return n;
@@ -74,7 +74,7 @@ size_t am_actions(unsigned selected, const am_local_t *local, bool ready, am_act
     if (local->installed) {
         if(entry->native)out[n++] = (am_action_t){AM_OPEN, "Open", ready && !local->disabled};
         bool available=ready && (local->fetch_available || (local->package_available && local->update_available));
-        out[n++] = (am_action_t){AM_UPDATE,local->update_available?"Update":"Check for update",available};
+        out[n++] = (am_action_t){local->update_available?AM_UPDATE:AM_CHECK,local->update_available?"Update":"Check for update",available};
         out[n++] = (am_action_t){AM_UNINSTALL,entry->native?"Uninstall":"Remove",ready};
     } else {
         bool available=ready && !local->disabled && (local->package_available || local->fetch_available);

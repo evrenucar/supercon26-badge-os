@@ -3,7 +3,7 @@
 #include "badge_messages_api.h"
 #include "badge_messages_options_api.h"
 #include "render.h"
-#define MESSAGES_VERSION "1.0.1"
+#define MESSAGES_VERSION "1.0.2"
 #ifndef MESSAGES_HOST_TEST
 BADGE_NATIVE_INFO("messaging",MESSAGES_VERSION);
 #endif
@@ -70,7 +70,7 @@ static void activity_options(void)
     for(;;) {
         a->base.frame_idle(ctx);
         if(!a->base.begin_frame(ctx)){a->key(ctx,20);continue;}
-        a->base.clear(ctx);a->keys(ctx,"Previous","Cancel","Next","Save and Exit");
+        a->base.clear(ctx);a->keys(ctx,"Info","Cancel","Change","Save and Exit");
         a->base.text(ctx,32,80,4,"Messages activity",1);
         const char *choices[]={"Always on","Only in Messages"};
         for(int i=0;i<2;i++) {
@@ -83,7 +83,8 @@ static void activity_options(void)
         a->base.submit_frame(ctx);a->base.frame_idle(ctx);
         int key;do{key=a->key(ctx,1000);}while(key<0);
         if(key==BADGE_MSG_MINUS)return;
-        if(key==BADGE_MSG_PLUS||key==BADGE_MSG_A){staged=!staged;error=NULL;}
+        if(key==BADGE_MSG_PLUS){a->info(ctx);continue;}
+        if(key==BADGE_MSG_A){staged=!staged;error=NULL;}
         else if(key==BADGE_MSG_B){if(options->activity_save(ctx,staged))return;error="Could not save. Try again or Cancel.";}
     }
 }

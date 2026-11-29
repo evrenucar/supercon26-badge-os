@@ -17,7 +17,7 @@ static char rendered_text[4096];
 static bool audit_version_lane;
 static bool audit_footer;
 static bool lease_only,lease_active,drawer_busy;
-static bool startup_only,startup_reached;
+static bool startup_only,startup_reached,opening_only;
 static uint8_t leased_frame[sizeof frame];
 static unsigned shutdowns,cleanup_polls;
 static am_controller_t *lease_controller;
@@ -96,7 +96,7 @@ am_result_t am_target_start(am_controller_t *c)
     if(startup_only) {
         // Stall at the storage-start boundary: a complete loading frame must already be visible.
         assert(frame_count==1 && close_count==1 && !panel_open && !event);
-        assert(strstr(rendered_text,"App Manager") && strstr(rendered_text,"Loading installed apps...") &&
+        assert(strstr(rendered_text,"App Manager") && strstr(rendered_text,"Loading apps and checking updates...") &&
                strstr(rendered_text,"Hold MENU + and MENU -: Home"));
         for(unsigned i=0;i<4;i++)assert(!labels[i]);
         startup_reached=true;longjmp(finished,1);
@@ -111,6 +111,13 @@ am_result_t am_target_start(am_controller_t *c)
 am_result_t am_controller_action(am_controller_t *c,unsigned id,enum am_action a)
 {(void)c;assert(id<AM_COUNT && !panel_open);(void)a;return AM_OK;}
 am_result_t am_target_prepare(am_controller_t *c,am_progress_t p){(void)c;(void)p;return AM_DISABLED;}
+am_result_t am_target_check_updates(am_controller_t *c,am_progress_t p){(void)c;(void)p;return AM_DISABLED;}
+am_result_t am_target_check_update(am_controller_t *c,unsigned id,am_progress_t p){(void)c;(void)id;(void)p;return AM_DISABLED;}
+am_result_t am_target_start_selected(am_controller_t *c,unsigned id)
+{
+    if(opening_only){assert(id==1 && frame_count==1 && close_count==1 && !panel_open);assert(strstr(rendered_text,"Opening Messages..."));startup_reached=true;longjmp(finished,1);}
+    return am_target_start(c);
+}
 bool wifi_connected(void){return false;}
 bool am_https_clock_ready(void){return true;}
 am_result_t am_controller_shutdown(am_controller_t *c)
@@ -225,6 +232,23 @@ int main(int argc,char **argv)
         assert(startup_reached);save(argv[2]);
         puts("PASS startup ordering: loading frame and Home hint visible, unavailable actions unlabelled and panel closed before mocked stalled storage start; actual C renderer, no device");return 0;
     }
+    if(argc==3 && !strcmp(argv[1],"--updates-only")) {
+        am_home_reset();am_local_t sample[AM_COUNT]={0};
+        for(unsigned i=0;i<AM_COUNT;i++)sample[i].fetch_available=true;
+        sample[1]=(am_local_t){.installed=true,.version="1.0.1",.size=17216,.fetch_available=true,.update_available=true,.update_checked=true};
+        sample[8]=(am_local_t){.installed=true,.version="1.0.0",.size=14628,.fetch_available=true,.update_checked=true};
+        am_view_t v={.selected=1};unsigned order[AM_COUNT];assert(am_order(sample,order)==AM_COUNT && order[0]==1);
+        am_action_t a[4];assert(am_actions(1,&sample[1],true,a)==4 && a[1].kind==AM_UPDATE);
+        assert(am_actions(8,&sample[8],true,a)==4 && a[1].kind==AM_CHECK);
+        box(0,TOP,W,H-TOP,false);list(&v,sample);details(&v,sample);
+        am_controller_t capacity={.state=AM_READY,.capacity=2490368,.used=128*1024};storage_status(&capacity);
+        ui_keys("Actions","Info up","Next app","Info down");ui_frame(1);ui_close();save(argv[2]);
+        puts("PASS actual Updates-first C renderer distinguishes advertised update from downloaded payload; manual Check and explicit Update remain separate");return 0;
+    }
+    if(argc==3 && !strcmp(argv[1],"--opening-only")) {
+        opening_only=record_text=true;if(!setjmp(finished))am_manager_open_installed(1);
+        assert(startup_reached);save(argv[2]);puts("PASS actual Opening frame precedes selected storage/auth/native/radio work; no device timing claim");return 0;
+    }
     assert(argc==2);
     if(!strcmp(argv[1],"--lease-only")) {
         lease_only=true;memset(frame,0x5a,sizeof frame);app_manager_ui();
@@ -292,7 +316,7 @@ int main(int argc,char **argv)
     details(&disabled_view,local);record_text=false;
     assert(strstr(rendered_text,"Disabled") && !strstr(rendered_text,"4928 B"));
     local[native].disabled=false;
-    unsigned order[AM_COUNT];am_order(local,order);assert(order[0]==7 && order[1]==native);
+    unsigned order[AM_COUNT];am_order(local,order);assert(order[0]==native && order[1]==7);
     am_view_t v={.selected=native};list(&v,local);
     record_text=true;rendered_text[0]=0;details(&v,local);record_text=false;
     assert(strstr(rendered_text,local[native].version));
@@ -308,7 +332,7 @@ int main(int argc,char **argv)
     assert(!strcmp(action_notice(AM_UPDATE,AM_UP_TO_DATE),"Up to date"));
     assert(!strcmp(action_notice(AM_UPDATE,AM_OK),"Updated"));
     n=am_actions(native,&local[native],true,a);
-    assert(a[1].kind==AM_UPDATE && !strcmp(a[1].label,"Check for update"));
+    assert(a[1].kind==AM_CHECK && !strcmp(a[1].label,"Check for update"));
     local[native].installed=false;
     // Integrated footer checks actual counters, invalid bounds and stale-bar clearing.
     am_controller_t capacity={.state=AM_READY,.capacity=128*1024,.used=88*1024,

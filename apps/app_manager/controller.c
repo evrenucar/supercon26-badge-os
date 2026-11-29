@@ -62,7 +62,7 @@ static am_result_t select_app(am_controller_t *c,unsigned selected,bool create)
     if(r!=AM_OK)return r;
     if(c->selected<AM_COUNT) {
         am_local_t *old=&c->local[c->selected];
-        old->package_available=old->update_available=false;
+        old->package_available=false;
         old->package_version=NULL;old->package_size=0;
     }
     c->selected=selected;c->store.app_id=am_catalogue[selected].id;
@@ -109,6 +109,8 @@ static void availability(am_controller_t *c,am_local_t *local,const am_metadata_
         local->package_version=c->package_version[c->selected];local->package_size=next.size;
     }
     local->update_available=r==AM_OK && local->installed && installed && newer(&next,installed);
+    local->update_checked=c->release_checked[c->selected];
+    if(local->installed && installed && local->update_checked && newer(&c->release[c->selected],installed))local->update_available=true;
 }
 static am_result_t refresh(am_controller_t *c)
 {
@@ -118,18 +120,20 @@ static am_result_t refresh(am_controller_t *c)
     if(r!=AM_NOT_FOUND) {
         memcpy(c->version[c->selected],meta.version,sizeof meta.version);
         local.installed=true;local.disabled=r==AM_DISABLED;local.version=c->version[c->selected];local.size=meta.size;
+        memcpy(c->installed_parts[c->selected],meta.parts,sizeof meta.parts);
+        memcpy(c->installed_hash[c->selected],meta.hash,sizeof meta.hash);
     }
     am_result_t space=c->store.io.space(c->store.io.context,&c->used,&c->capacity);
     if(space!=AM_OK || c->used>c->capacity){c->state=AM_FAULT;return space==AM_OK?AM_IO:space;}
     availability(c,&local,&meta);
     c->local[c->selected]=local;return AM_OK;
 }
-am_result_t am_controller_init(am_controller_t *c,am_platform_t platform,am_runtime_t runtime)
+static am_result_t init(am_controller_t *c,am_platform_t platform,am_runtime_t runtime,unsigned selected,bool scan)
 {
     if(!c || !platform.open || !platform.close || !platform.allocate || !platform.free)return AM_IO;
     if(native_index()==AM_COUNT)return AM_DISABLED;
     memset(c,0,sizeof *c);c->platform=platform;c->store.runtime=runtime;c->state=AM_UNASSIGNED;c->selected=AM_COUNT;
-    begin(c);am_result_t r=select_app(c,native_index(),false);
+    begin(c);am_result_t r=select_app(c,selected,false);
     if(r!=AM_OK)return finish(c,r);
     if(platform.assigned && (!platform.home_end || !platform.home_mode || !platform.home_request)) {
         return finish(c,AM_DISABLED);
@@ -145,7 +149,7 @@ am_result_t am_controller_init(am_controller_t *c,am_platform_t platform,am_runt
         if(r==AM_OK){c->state=AM_READY;r=am_store_recover(&c->store);}
         if(r==AM_OK)r=refresh(c);
     }
-    if(r==AM_OK && c->state==AM_READY && platform.select) {
+    if(r==AM_OK && c->state==AM_READY && platform.select && scan) {
         unsigned first=c->selected;
         for(unsigned i=0;i<AM_COUNT;i++)if(i!=first && am_managed_id(am_catalogue[i].id)) {
             am_result_t observed=select_app(c,i,false);
@@ -154,7 +158,7 @@ am_result_t am_controller_init(am_controller_t *c,am_platform_t platform,am_runt
             if(observed==AM_OK)observed=refresh(c);
             if(observed!=AM_OK)c->local[i].disabled=true;
         }
-        r=select_app(c,first,false);if(r==AM_OK)r=refresh(c);
+        r=select_app(c,first,false);
     }
     if(r!=AM_OK) {
         am_result_t closed=close_store(c);
@@ -163,6 +167,10 @@ am_result_t am_controller_init(am_controller_t *c,am_platform_t platform,am_runt
     }
     return finish(c,r);
 }
+am_result_t am_controller_init(am_controller_t *c,am_platform_t p,am_runtime_t r)
+{return init(c,p,r,native_index(),true);}
+am_result_t am_controller_init_selected(am_controller_t *c,am_platform_t p,am_runtime_t r,unsigned id)
+{return id<AM_COUNT?init(c,p,r,id,false):AM_DISABLED;}
 am_result_t am_controller_refresh(am_controller_t *c)
 {
     if(!c)return AM_IO;

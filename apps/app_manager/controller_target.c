@@ -1,5 +1,6 @@
 #include <string.h>
 #include "badge/badge.h"
+#include "esp_timer.h"
 #include "esp_heap_caps.h"
 #include "controller_target.h"
 #include "txn_crypto_psa.h"
@@ -109,6 +110,62 @@ static am_result_t fetch(void *context,bool (*cancel)(void *),void *owner)
     if(r!=AM_OK)discard(t);
     return r==AM_IO?AM_DOWNLOAD_FAILED:r;
 }
+typedef struct { am_controller_t *controller;int64_t deadline; } check_context_t;
+static void check_progress(const char *message)
+{
+    if(target.source.progress)target.source.progress(!strcmp(message,"Downloading...")?"Checking updates...":message);
+}
+static bool check_cancel(void *ctx)
+{
+    check_context_t *job=ctx;
+    return am_controller_cancel(job->controller) || esp_timer_get_time()>=job->deadline;
+}
+static am_result_t check_updates(am_controller_t *c,am_progress_t progress,unsigned wanted)
+{
+    target.source.progress=progress;
+    if(!c || c->state!=AM_READY || c->busy || c->lease.owner || c->execution_copy)return AM_DISABLED;
+    unsigned first=AM_COUNT;
+    for(unsigned i=0;i<AM_COUNT;i++)if((wanted&(1u<<i)) && c->local[i].installed && c->local[i].fetch_available){first=i;break;}
+    if(first==AM_COUNT)return AM_DISABLED;
+    for(unsigned i=0;i<AM_COUNT;i++)if((wanted&(1u<<i)) && c->local[i].installed) {
+        c->release_checked[i]=c->local[i].update_checked=false;c->local[i].update_available=false;
+    }
+    am_receipt_bytes_t *bytes=heap_caps_aligned_alloc(4,sizeof *bytes,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
+    am_https_t *http=heap_caps_aligned_alloc(4,sizeof *http,MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT);
+    if(!bytes || !http){heap_caps_free(bytes);heap_caps_free(http);return AM_IO;}
+    check_context_t job={c,esp_timer_get_time()+8000000}; // One bounded catalogue job, not one timeout per app.
+    am_result_t result=am_https_begin(http,target.sources[first],check_cancel,&job,check_progress);
+    if(result==AM_OK) {
+        http->deadline=job.deadline;
+        for(unsigned i=0;i<AM_COUNT;i++)if((wanted&(1u<<i)) && c->local[i].installed && c->local[i].fetch_available) {
+            if(check_cancel(&job)){result=AM_CANCELLED;break;}
+            http->config=target.sources[i];am_metadata_t meta;
+            am_result_t r=am_source_check(http->config,am_catalogue[i].id,&c->store.crypto,&c->store.runtime,
+                am_https_get,http,check_cancel,&job,bytes,&meta);
+            if(r==AM_OK) {
+                if(!memcmp(meta.parts,c->installed_parts[i],sizeof meta.parts) && strcmp(meta.hash,c->installed_hash[i])) {
+                    result=AM_BAD_HASH;continue;
+                }
+                c->release[i]=meta;c->release_checked[i]=c->local[i].update_checked=true;
+                c->local[i].update_available=false;
+                for(unsigned k=0;k<3;k++)if(meta.parts[k]!=c->installed_parts[i][k]) {
+                    c->local[i].update_available=meta.parts[k]>c->installed_parts[i][k];break;
+                }
+            } else result=r;
+        }
+    }
+    am_https_end(http);heap_caps_free(http);heap_caps_free(bytes);
+    if(c->home_pending)c->exit_requested=true;
+    return result==AM_CANCELLED && !c->home_pending?AM_DOWNLOAD_FAILED:result;
+}
+am_result_t am_target_check_updates(am_controller_t *c,am_progress_t p)
+{return check_updates(c,p,(1u<<AM_COUNT)-1);}
+am_result_t am_target_check_update(am_controller_t *c,unsigned id,am_progress_t p)
+{
+    if(id>=AM_COUNT)return AM_DISABLED;
+    am_result_t r=check_updates(c,p,1u<<id);
+    return r==AM_OK && !c->local[id].update_available?AM_UP_TO_DATE:r;
+}
 am_result_t am_target_prepare(am_controller_t *controller,am_progress_t progress)
 {
     target.source.progress=progress;
@@ -138,7 +195,15 @@ static am_result_t launch(void *context,const uint8_t *copy,size_t size,const am
 {
     target_t *t=context;
     if(!strcmp(meta->id,"radar"))return app_manager_launch_radar_snapshot(copy,size,meta,&am_native_radar_target);
-    if(!strcmp(meta->id,"messaging"))return app_manager_launch_messages_snapshot(copy,size,meta,&am_native_messages_target);
+    if(!strcmp(meta->id,"messaging")) {
+        // Only the authenticated 1.0.2+ module exposes Info in Options.
+        bool skip_intro=meta->parts[0]>1 || (meta->parts[0]==1 &&
+            (meta->parts[1]>0 || (meta->parts[1]==0 && meta->parts[2]>=2)));
+        // Resident context survives a Phone session that pins the host after launch returns.
+        static const bool quiet=true,legacy=false;
+        am_native_messages_t io=am_native_messages_target;io.context=(void *)(skip_intro?&quiet:&legacy);
+        return app_manager_launch_messages_snapshot(copy,size,meta,&io);
+    }
     if(!strcmp(meta->id,"hackaday"))return app_manager_launch_hackaday_snapshot(copy,size,meta,&am_native_hackaday_target);
     if(!strcmp(meta->id,"codex_board"))return app_manager_launch_codex_snapshot(copy,size,meta,&am_native_codex_target);
     if(strcmp(meta->id,"video"))return app_manager_launch_snapshot(copy,size,meta);
@@ -232,6 +297,12 @@ am_result_t am_target_start(am_controller_t *controller)
     if(!controller)return AM_IO;
     am_platform_t p;am_result_t r=default_target(controller,&p);
     return r==AM_OK?am_controller_init(controller,p,(am_runtime_t){"esp32s3","6.0.2","2.1.0",2}):r;
+}
+am_result_t am_target_start_selected(am_controller_t *c,unsigned id)
+{
+    if(!c || id>=AM_COUNT || !am_catalogue[id].native)return AM_DISABLED;
+    am_platform_t p;am_result_t r=default_target(c,&p);
+    return r==AM_OK?am_controller_init_selected(c,p,(am_runtime_t){"esp32s3","6.0.2","2.1.0",2},id):r;
 }
 am_result_t am_target_home_inventory(unsigned wanted,bool installed[AM_COUNT])
 {

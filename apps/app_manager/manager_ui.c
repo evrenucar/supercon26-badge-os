@@ -81,7 +81,7 @@ static void list(am_view_t *v, const am_local_t local[AM_COUNT])
     unsigned order[AM_COUNT];
     int y = 0, selected_y = 0, selected_h = 0;
     unsigned count=am_order(local, order);
-    unsigned previous = 3;
+    unsigned previous = 4;
     for (unsigned k = 0; k < count; k++) {
         unsigned id = order[k];
         unsigned group=am_group(id,&local[id]);
@@ -97,14 +97,14 @@ static void list(am_view_t *v, const am_local_t local[AM_COUNT])
     if (v->list_scroll > (unsigned)limit) v->list_scroll = limit;
     text(16, TOP + 16, 3, "Apps", true);
     y = LIST_Y - v->list_scroll;
-    previous = 3;
+    previous = 4;
     for (unsigned k = 0; k < count; k++) {
         unsigned id = order[k];
         const am_entry_t *a = &am_catalogue[id];
         unsigned group=am_group(id,&local[id]);
-        bool installed=group==1,selected=id==v->selected;
+        bool installed=local[id].installed,selected=id==v->selected;
         if (group != previous) {
-            const char *headers[]={"Downloads","Installed","Built-in"};
+            const char *headers[]={"Updates","Downloads","Installed","Built-in"};
             clipped_text(list_clip, 16, y + 4, 2, headers[group], true);
             y += 30;
         }
@@ -147,6 +147,7 @@ static unsigned details(am_view_t *v, const am_local_t local[AM_COUNT])
     int offset = (int)v->info_scroll, y = info_clip.y - offset;
     text(RIGHT, TOP + 16, 3, a->name, true);
     y = paragraph(info_clip, y, a->description, 2) + 16;
+    if(local[v->selected].installed)y=paragraph(info_clip,y,local[v->selected].update_available?"Update available":local[v->selected].update_checked?"Up to date":"Updates not checked",2)+16;
     if(am_downloadable(v->selected,&local[v->selected]) && am_has_home(v->selected))
         y=paragraph(info_clip,y,"Built-in copy on Home.",2)+16;
     if (a->shot >= 0) bitmap(info_clip, a->shot<2?am_shots[a->shot]:am_native_shots[a->shot-2], 160, 112, RIGHT, y, 1);
@@ -271,11 +272,15 @@ void app_manager_ui(void)
     am_view_t v = {0};
     for(unsigned i=0;i<AM_COUNT;i++)if(am_catalogue[i].native){v.selected=i;break;}
     if(!controller.execution_copy && !controller.lease.owner)
-        progress("Loading installed apps...");
+        progress("Loading apps and checking updates...");
     am_result_t started=am_target_start(&controller);
     if(started!=AM_OK && started!=AM_DISABLED)v.notice=am_controller_notice(started);
     const am_local_t *local=controller.local;
-    bool prepare=true;
+    if(started==AM_OK) {
+        am_result_t checked=am_target_check_updates(&controller,progress);
+        if(checked!=AM_OK && checked!=AM_DISABLED)v.notice="Some updates not checked";
+        for(unsigned i=0;i<AM_COUNT;i++)if(local[i].update_available){v.selected=i;break;}
+    }
     for (;;) {
         if(controller.execution_copy || controller.lease.owner) {
             // A timed-out drawer may still own fb: do not draw another screen until quiescent.
@@ -309,13 +314,6 @@ void app_manager_ui(void)
         }
         storage_status(&controller);
         ui_frame(1);
-        if(prepare) {
-            prepare=false;
-            bool ready=am_https_clock_ready();
-            am_result_t result=am_target_prepare(&controller,progress);
-            if(result!=AM_OK && result!=AM_DISABLED)v.notice=am_controller_notice(result);
-            if(result!=AM_DISABLED && (!ready || result!=AM_OK))continue;
-        }
         int key = browse_key();
         if (v.menu) {
             if (key == BTN_PLUS) v.menu = false;
@@ -323,8 +321,12 @@ void app_manager_ui(void)
             if (key == BTN_B && v.action + 1 < n) v.action++;
             if (key == BTN_A) {
                 if(choices[v.action].enabled) {
-                    ui_close();
-                    am_result_t r=am_controller_action(&controller,v.selected,choices[v.action].kind);
+                    enum am_action action=choices[v.action].kind;
+                    if(action==AM_OPEN)progress("Opening app...");
+                    else if(action==AM_CHECK)progress("Checking update...");
+                    else ui_close();
+                    am_result_t r=action==AM_CHECK?am_target_check_update(&controller,v.selected,progress):
+                        am_controller_action(&controller,v.selected,action);
                     v.notice=action_notice(choices[v.action].kind,r);
                 } else v.notice="Unavailable";
                 v.menu = false;
@@ -340,7 +342,10 @@ void app_manager_ui(void)
 void am_manager_open_installed(unsigned id)
 {
     if(id>=AM_COUNT || !am_catalogue[id].native)return;
-    am_result_t r=am_target_start(&controller);
+    if(!controller.execution_copy && !controller.lease.owner) {
+        char message[64];snprintf(message,sizeof message,"Opening %s...",am_catalogue[id].name);progress(message);
+    }
+    am_result_t r=am_target_start_selected(&controller,id);
     if(r==AM_BUSY && !controller.opened && !controller.store.work &&
        !controller.execution_copy && !controller.lease.owner)return; // No owned context to shut down.
     if(r==AM_OK)am_controller_action(&controller,id,AM_OPEN);

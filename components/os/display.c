@@ -63,16 +63,17 @@ static void draw_messages(uint8_t *dst, int x, int y)
     text_into(dst, x + 24, y, 2, count, true);
 }
 
+// A 24px cell; its lower ink edge shares the Wi-Fi/envelope baseline.
 static void draw_radar(uint8_t *dst, int x, int y)
 {
-    for (int row = 0; row < 16; row++) for (int col = 0; col < 16; col++) {
-        int d = (col - 8) * (col - 8) + (row - 8) * (row - 8);
-        if ((d >= 40 && d <= 56) || (d >= 9 && d <= 16)) box_into(dst, x + col, y + row, 1, 1, true);
+    for (int row = 0; row < 24; row++) for (int col = 0; col < 24; col++) {
+        int d = (col - 12) * (col - 12) + (row - 12) * (row - 12);
+        if ((d >= 72 && d <= 95) || (d >= 16 && d <= 25)) box_into(dst, x + col, y + row, 1, 1, true);
     }
-    for (int k = 0; k < 7; k++) box_into(dst, x + 8 + k, y + 8 - k, 1, 1, true);
+    for (int k = 0; k < 8; k++) box_into(dst, x + 12 + k, y + 12 - k, 2, 1, true);
     if (!ranging_running()) {
-        for (int k = 0; k < 16; k++) box_into(dst, x + k, y + 14 - k, 2, 3, false);
-        for (int k = 0; k < 16; k++) box_into(dst, x + k, y + 15 - k, 1, 1, true);
+        for (int k = 2; k < 22; k++) box_into(dst, x + k - 1, y + 22 - k - 1, 3, 3, false);
+        for (int k = 2; k < 22; k++) box_into(dst, x + k, y + 22 - k, 1, 1, true);
     }
 }
 
@@ -106,9 +107,9 @@ static void draw_bar(uint8_t *dst, const char *const labels[4])
     }
     int title_x = (W - (int)strlen(bar_app) * 16 - 128) / 2;
     text_into(dst, title_x, 4, 2, bar_app, true);
-    draw_wifi(dst, title_x + (int)strlen(bar_app) * 16 + 16, 4);
-    draw_messages(dst, title_x + (int)strlen(bar_app) * 16 + 52, 4);
-    draw_radar(dst, title_x + (int)strlen(bar_app) * 16 + 104, 4);
+    draw_wifi(dst, title_x + (int)strlen(bar_app) * 16 + 16, 6);
+    draw_messages(dst, title_x + (int)strlen(bar_app) * 16 + 52, 6);
+    draw_radar(dst, title_x + (int)strlen(bar_app) * 16 + 104, 0);
     text_into(dst, x, 26, 2, mid, true);
     x += n * 16;
     if (pct != -2) { // a battery outline filled to the charge (full on USB), then "87%" or "USB"

@@ -15,7 +15,7 @@ typedef struct {
     bool installed;
     const char *version,*package_version; // Independent of the OS version.
     uint32_t size,package_size;
-    bool update_available;
+    bool update_available,update_checked;
     bool disabled, package_available, fetch_available;
 } am_local_t;
 typedef struct {
@@ -23,7 +23,7 @@ typedef struct {
     bool menu;
     const char *notice;
 } am_view_t;
-enum am_action { AM_INSTALL, AM_OPEN, AM_UPDATE, AM_UNINSTALL, AM_DETAILS, AM_FETCH };
+enum am_action { AM_INSTALL, AM_OPEN, AM_UPDATE, AM_UNINSTALL, AM_DETAILS, AM_FETCH, AM_CHECK };
 typedef struct { enum am_action kind; const char *label; bool enabled; } am_action_t;
 
 extern const am_entry_t am_catalogue[AM_COUNT];

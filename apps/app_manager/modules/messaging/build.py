@@ -3,7 +3,7 @@
 from pathlib import Path
 import argparse,hashlib,json,struct,subprocess
 ROOT=Path(__file__).resolve().parent
-APP_ID='messaging';VERSION='1.0.1'
+APP_ID='messaging';VERSION='1.0.2'
 HEADERS={'include/badge_native_api.h':'3c26055cc13984c6bd1aca086df442c74151509e7ae9334fbc41852522833e86',
          'include/badge_messages_api.h':'d985d603bd9785494189943a62e059a0b86c6c6d2332b9ced8bf785d81a615f0',
          'include/badge/messaging.h':'3c5e57b6a1ba3ec99aab7381ce932f3081582390adfc030fb61b29ad94a4a7ef'}

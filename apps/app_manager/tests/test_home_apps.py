@@ -7,12 +7,14 @@ from pathlib import Path
 import hashlib,json,os,shutil,subprocess,sys,tempfile
 app=Path(__file__).resolve().parents[1];repo=app.parents[1]
 assets,public=[Path(p).resolve() for p in sys.argv[1:3]]
+remote=Path(sys.argv[3]).resolve() if len(sys.argv)>3 else None
 radar=json.loads((assets/'manifest.json').read_text())['id']=='radar'
 prefix=Path(shutil.which('openssl')).resolve().parents[1]
 flags=['cc','-std=c11','-D_POSIX_C_SOURCE=200809L','-DCONFIG_ELF_LOADER=1','-DCONFIG_ELF_LOADER_LOAD_PSRAM=1',
        '-Wall','-Wextra','-Werror','-pedantic','-g','-O1','-fsanitize=address,undefined','-fno-omit-frame-pointer',
        '-Itests/target_stubs','-Itests/stubs','-I.','-I'+str(repo/'components/os/include')]
 if radar:flags+=['-DRADAR_HOME_CHECK=1']
+if remote:flags+=['-DAM_LAUNCH_UX_CHECK=1']
 if (prefix/'include/openssl/evp.h').exists():flags+=['-I',str(prefix/'include')]
 libraries=['-lcrypto']
 if (prefix/'lib/libcrypto.dylib').exists():libraries=['-L',str(prefix/'lib')]+libraries
@@ -36,7 +38,7 @@ with tempfile.TemporaryDirectory(prefix='badge-home-apps-') as name:
         obj=tmp/f'{i}.o';subprocess.run(flags+['-I',str(tmp)]+options+['-c',source,'-o',str(obj)],cwd=app,check=True);objects.append(obj)
     exe=tmp/'test';subprocess.run(flags+list(map(str,objects))+libraries+['-o',str(exe)],cwd=app,check=True)
     data=volume/('radar' if radar else 'aliens')/'data';data.mkdir(parents=True);(data/'keep').write_text('protected app data')
-    subprocess.run([str(exe),str(volume),str(public),str(assets)],check=True,
+    subprocess.run([str(exe),str(volume),str(public),str(assets)]+([str(remote)] if remote else []),check=True,
         env=dict(os.environ,ASAN_OPTIONS='detect_leaks=0:halt_on_error=1',UBSAN_OPTIONS='halt_on_error=1:print_stacktrace=1'))
     assert (data/'keep').read_text()=='protected app data'
     assert {p.name for p in volume.iterdir()}==({'radar','aliens'} if radar else {'aliens'}) # Missing optional namespaces were never created.

@@ -6,16 +6,16 @@
 #include "native_messages.h"
 #include "native_messages_portal.h"
 
-static bool active,launched;
+static bool active,launched,intro;
 static int32_t show_info(int);
 static am_result_t begin(void *ctx)
 {
     (void)ctx;
     if(active || am_msg_portal_attempted())return AM_BUSY;
-    active=true;launched=false;ranging_messages(true);return AM_OK;
+    active=true;launched=false;intro=!ctx || !*(const bool *)ctx;ranging_messages(true);return AM_OK;
 }
 static int32_t start(void *ctx)
-{ (void)ctx;if(!launched){show_info(3000);launched=true;}return messaging_start(); }
+{ (void)ctx;if(!launched){if(intro)show_info(3000);launched=true;}return messaging_start(); }
 static int32_t snapshot(void *ctx,message_state_t *out,uint64_t *revision)
 { (void)ctx;return messaging_snapshot(out,revision); }
 static int32_t read_thread(void *ctx,const uint8_t *id) { (void)ctx;return messaging_read(id); }

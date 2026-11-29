@@ -68,9 +68,13 @@ static am_result_t launch_messages(void *ctx,const uint8_t *copy,size_t size,con
     fixture_t *f=ctx;assert(!f->deferred && f->controller->lease.owner && f->host.lock_fd>=0 && !strcmp(meta->id,"messaging"));
     nh_reset();register_memory();running=f;
     am_native_messages_t io=am_native_messages_target;
+    bool quiet_options=messages_sdk.available && messages_sdk.legacy_api==false;
+    if(quiet_options)io.context=&quiet_options;
     if(messages_sdk.legacy_api)io.activity_get=NULL,io.activity_save=NULL;
     am_result_t r=app_manager_launch_messages_snapshot(copy,size,meta,&io);
     assert(r==AM_OK && !messages_sdk.available && am_native_host_good_return() && !messages_sdk.servers && !nh_resident_tasks);
+    if(quiet_options)assert(!messages_sdk.intro_cards);
+    else assert(messages_sdk.intro_cards==1);
     f->launched++;return r;
 }
 static am_result_t stop_host(void *ctx){(void)ctx;return app_manager_quiesce_snapshot();}

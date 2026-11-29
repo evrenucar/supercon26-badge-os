@@ -27,12 +27,15 @@ typedef struct {
     am_platform_t platform;am_store_t store;am_lease_t lease;
     am_local_t local[AM_COUNT];char version[AM_COUNT][21],package_version[AM_COUNT][21];
     unsigned selected;
+    uint32_t installed_parts[AM_COUNT][3];char installed_hash[AM_COUNT][65];
+    am_metadata_t release[AM_COUNT];bool release_checked[AM_COUNT];
     uint64_t used,capacity;enum am_controller_state state;
     uint8_t *execution_copy;
     am_result_t last;bool opened,busy,deferred,home_pending,exit_requested;
 } am_controller_t; // Stable address, single owning task; never copy an active context.
 
 am_result_t am_controller_init(am_controller_t *,am_platform_t,am_runtime_t);
+am_result_t am_controller_init_selected(am_controller_t *,am_platform_t,am_runtime_t,unsigned);
 am_result_t am_controller_refresh(am_controller_t *);
 am_result_t am_controller_action(am_controller_t *,unsigned,enum am_action);
 am_result_t am_controller_shutdown(am_controller_t *);

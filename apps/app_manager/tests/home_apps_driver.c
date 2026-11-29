@@ -26,6 +26,7 @@
 #include "../native_messages.h"
 #include "../native_doom.h"
 #include "esp_elf.h"
+#include "esp_heap_caps.h"
 #include "home_fixture_config.h"
 static const app_t core[]={{.name="Badge"},{.name="Clock"},{.name="Update"},{.name="Multi-pong"},
     {.name="Snake"},{.name="Life"},{.name="Tetris"},{.name="Radar"},{.name="Source"},{.name="Weather"},
@@ -40,6 +41,12 @@ const int napps=sizeof apps/sizeof apps[0];
 const app_t app_aliens={.name="Legacy alias"}; // Pointer identity still deduplicates a renamed stock descriptor.
 const app_t app_codex_board={0},app_messaging={0},app_doom={0},app_rocks={0},app_hackaday={0},app_video={0},app_radar={0};
 static const char *volume;
+static const char *metadata_folder;
+static unsigned metadata_gets,payload_gets;
+static unsigned metadata_enabled;
+static bool metadata_bad,metadata_timeout,opening_seen;
+static int64_t metadata_now;
+int64_t esp_timer_get_time(void){return metadata_now;}
 static bool scanning,readonly_mount,host_live,resolver_live,deferred;
 static unsigned readonly_mounts,normal_mounts,filesystem_writes,network_calls,launches,deinits,stops,polls,allocs,frees;
 static am_crypto_t real_crypto;
@@ -68,7 +75,7 @@ int home_test_open(const char *p,int flags,...)
     return open(p,flags);
 }
 void *heap_caps_aligned_alloc(size_t alignment,size_t n,unsigned caps)
-{(void)alignment;assert(caps==3);void *p=malloc(n);if(p)allocs++;return p;}
+{(void)alignment;assert(caps==(MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT) || caps==(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT));void *p=malloc(n);if(p)allocs++;return p;}
 void heap_caps_free(void *p){if(p){frees++;free(p);}}
 am_result_t am_psa_adapter(am_psa_context_t *c,const uint8_t *key,size_t n,am_crypto_t *out)
 {assert(n==65 && !memcmp(key,test_public,65));memcpy(c->public_key,key,n);*out=real_crypto;return AM_OK;}
@@ -82,7 +89,7 @@ int btn_held(void){return 0;}
 void btn_flush(void){}
 void ui_keys(const char *p,const char *m,const char *a,const char *b){(void)p;(void)m;(void)a;(void)b;assert(!scanning && !host_live);}
 void box(int x,int y,int w,int h,bool ink){(void)x;(void)y;(void)w;(void)h;(void)ink;assert(!scanning && !host_live);}
-void text(int x,int y,int scale,const char *s,bool ink){(void)x;(void)y;(void)scale;(void)s;(void)ink;assert(!scanning && !host_live);}
+void text(int x,int y,int scale,const char *s,bool ink){(void)x;(void)y;(void)scale;(void)ink;if(strstr(s,"Opening SpaceInv"))opening_seen=true;assert(!scanning && !host_live);}
 void ui_frame(int n){(void)n;assert(!scanning && !host_live);}
 void ui_close(void){assert(!scanning && !host_live);}
 void icon_base(int x,int y){(void)x;(void)y;assert(!scanning);}
@@ -93,10 +100,20 @@ static am_result_t no_network(void){network_calls++;assert(!"Home scan/Open must
 am_result_t am_https_prepare(const am_source_config_t *c,bool (*x)(void *),void *o,am_progress_t p)
 {(void)c;(void)x;(void)o;(void)p;return no_network();}
 am_result_t am_https_begin(am_https_t *h,const am_source_config_t *c,bool (*x)(void *),void *o,am_progress_t p)
-{(void)h;(void)c;(void)x;(void)o;(void)p;return no_network();}
-void am_https_end(am_https_t *h){(void)h;no_network();}
+{(void)p;if(!metadata_enabled)return no_network();*h=(am_https_t){.config=c,.cancel=x,.owner=o,.radio_owned=true};return AM_OK;}
+void am_https_end(am_https_t *h){if(!metadata_enabled){no_network();return;}h->radio_owned=false;}
 am_result_t am_https_get(void *h,const char *u,uint8_t *p,size_t n,size_t *got)
-{(void)h;(void)u;(void)p;(void)n;(void)got;return no_network();}
+{
+    (void)h;if(!metadata_enabled)return no_network();
+    const char *name=strrchr(u,'/');assert(name);name++;
+    bool payload=!strcmp(name,"module.elf");
+    if(payload){payload_gets++;assert(metadata_enabled==2);}else{assert(!strcmp(name,"manifest.json")||!strcmp(name,"manifest.sig"));metadata_gets++;}
+    char path[1024];snprintf(path,sizeof path,"%s/%s",metadata_folder,name);FILE *f=fopen(path,"rb");assert(f);
+    *got=fread(p,1,n,f);assert(fgetc(f)==EOF && !ferror(f) && !fclose(f));
+    if(metadata_bad && !strcmp(name,"manifest.sig"))p[0]^=1;
+    if(metadata_timeout)metadata_now+=9000000;
+    return AM_OK;
+}
 am_result_t am_https_doom_get(void *h,const char *u,uint8_t *p,size_t n,size_t *got)
 {return am_https_get(h,u,p,n,got);}
 const am_video_source_config_t am_video_source_config={0};
@@ -150,7 +167,7 @@ static void seed(const char *assets,const char *id)
 }
 int main(int argc,char **argv)
 {
-    assert(argc==4);volume=argv[1];assert(am_openssl_crypto(argv[2],&real_crypto)==AM_OK);reset();mount_result=ESP_OK;
+    assert(argc==4 || argc==5);volume=argv[1];assert(am_openssl_crypto(argv[2],&real_crypto)==AM_OK);reset();mount_result=ESP_OK;
 #ifdef RADAR_HOME_CHECK
     seed(argv[3],"radar");const app_t *radar_out[AM_NATIVE_COUNT];
     assert(inventory(radar_out)==1 && !strcmp(radar_out[0]->name,"Radar"));
@@ -161,6 +178,27 @@ int main(int argc,char **argv)
     am_openssl_close(&real_crypto);puts("PASS signed Radar installed-only Home shortcut at stable ID8 with data hole7, legacy dedup and uninstall removal; actual read-only provider/store, SDK doubled.");return 0;
 #else
     seed(argv[3],"aliens");
+#ifdef AM_LAUNCH_UX_CHECK
+    {
+    assert(argc==5);metadata_folder=argv[4];
+    am_controller_t c;assert(am_target_start(&c)==AM_OK);
+    unsigned before_writes=filesystem_writes;metadata_enabled=1;
+    assert(am_target_check_update(&c,3,NULL)==AM_OK && c.local[3].update_checked && c.local[3].update_available);
+    assert(metadata_gets==2 && !payload_gets && filesystem_writes==before_writes && !c.local[3].package_available);
+    am_action_t actions[4];assert(am_actions(3,&c.local[3],true,actions)==4 && actions[1].kind==AM_UPDATE);
+    unsigned order[AM_COUNT];assert(am_order(c.local,order) && order[0]==3);
+    assert(am_controller_refresh(&c)==AM_OK && c.local[3].update_available && !c.local[3].package_available);
+    metadata_bad=true;assert(am_target_check_update(&c,3,NULL)!=AM_OK && !c.local[3].update_checked && !c.local[3].update_available);
+    assert(!payload_gets && filesystem_writes==before_writes);metadata_bad=false;
+    metadata_timeout=true;assert(am_target_check_update(&c,3,NULL)==AM_DOWNLOAD_FAILED && !c.local[3].update_checked);metadata_timeout=false;metadata_now=0;
+    assert(!payload_gets && filesystem_writes==before_writes);
+    assert(am_target_check_update(&c,3,NULL)==AM_OK);metadata_enabled=2;
+    assert(am_controller_action(&c,3,AM_UPDATE)==AM_OK && payload_gets==1 && !strcmp(c.local[3].version,"1.0.2"));
+    metadata_enabled=0;assert(am_controller_shutdown(&c)==AM_OK);
+    const app_t *out[AM_NATIVE_COUNT];assert(inventory(out)==1);out[0]->run();assert(opening_seen && launches==1 && !host_live);
+    am_openssl_close(&real_crypto);puts("PASS coupled launch/update UX: actual selected shortcut Opening before authenticated Open; signed metadata-only Check, Updates-first, bad auth/one deadline unknown, zero payload/store writes until explicit Update; existing current/prior snapshot/lease path retained; SDK/HTTPS doubled.");return 0;
+    }
+#endif
     char unfinished[AM_VFS_PATH_MAX];snprintf(unfinished,sizeof unfinished,"%s/aliens/stage/unfinished",volume);
     FILE *pending=fopen(unfinished,"wb");assert(pending && fputs("preserve during Home scan",pending)>=0 && !fclose(pending));
     const app_t named={.name="SpaceInv"},id_named={.name="aliens"};assert(same_app(&app_aliens,3) && same_app(&named,3) && same_app(&id_named,3));

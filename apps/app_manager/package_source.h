@@ -20,6 +20,9 @@ typedef am_result_t (*am_source_get_t)(void *,const char *,uint8_t *,size_t,size
 bool am_source_config_valid(const am_source_config_t *);
 bool am_source_url_valid(const char *,const char *host); // Public HTTPS/DNS; no credentials/port/fragment.
 bool am_source_url_allowed(const am_source_config_t *,const char *); // Local exact authority, otherwise public policy.
+typedef struct { uint8_t manifest[AM_MANIFEST_MAX],signature[AM_SIGNATURE_MAX]; } am_receipt_bytes_t;
+am_result_t am_source_check(const am_source_config_t *,const char *,const am_crypto_t *,const am_runtime_t *,
+    am_source_get_t,void *,bool (*)(void *),void *,am_receipt_bytes_t *,am_metadata_t *);
 am_result_t am_source_fetch(am_source_t *,const am_crypto_t *,const am_runtime_t *,
                             am_source_get_t,void *,bool (*)(void *),void *);
 am_result_t am_source_cached(const am_source_t *,am_package_t *); // No I/O.
