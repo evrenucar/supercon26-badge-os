@@ -247,8 +247,10 @@ void ranging_radio_set(unsigned features)
 {
     bool radar = (features & RNG_RADAR) != 0, messages = (features & RNG_MESSAGES) != 0;
     if (rng_active && (radar || messages) && radar_enabled == radar) {
+        bool was_sending = messages_enabled && message_ready;
         messages_enabled = messages;
-        messaging_transport(messages && message_ready ? message_radio_send : NULL);
+        if (was_sending != (messages && message_ready))
+            messaging_transport(messages && message_ready ? message_radio_send : NULL);
         return;
     }
     ranging_radio_stop();
