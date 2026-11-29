@@ -5,7 +5,7 @@
   "loader": "2.1.0",
   "schema": 1,
   "sdk": "6.0.2",
-  "sha256": "5b62b5d3b86e10967f78a21f637765873c838b27f5026f358753894063a570aa",
+  "sha256": "2dc8d6b608b9e2689397760464c696e7896ff28e3e1a8a2b9a55a22551d228ce",
   "target": "esp32s3",
-  "version": "1.0.1"
+  "version": "1.0.2"
 }
