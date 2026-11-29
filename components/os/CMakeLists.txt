@@ -1,5 +1,5 @@
 # badge os: the services every app uses. Apps include "badge/badge.h" (include/badge/); main/ also "badge/os.h".
-idf_component_register(SRCS "epd.c" "display.c" "draw.c" "buttons.c" "wifi.c" "ranging.c" "settings.c" "sound.c"
+idf_component_register(SRCS "epd.c" "display.c" "draw.c" "buttons.c" "wifi.c" "ranging.c" "ranging_policy.c" "settings.c" "sound.c"
                             "leds.c" "sao.c" "power.c"
                             "messages/messaging.c" "messages/message_store.c" "messages/message_sync.c"
                             "messages/message_blob.c" "messages/message_nvs.c"

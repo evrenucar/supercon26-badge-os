@@ -19,6 +19,7 @@
 #include "esp_wifi.h"
 #include "badge/badge.h"
 #include "badge/os.h"
+#include "ranging_private.h"
 
 static const char *TAG = "os";
 #define RNG_CH 1
@@ -66,7 +67,7 @@ static uint8_t rng_me[6];
 static rng_pair_t rng_pend[RNG_FAST]; // my results for the next BOSF
 static int rng_npend;
 static SemaphoreHandle_t rng_lock, rng_done;
-static volatile bool rng_run;
+static volatile bool rng_run, rng_active;
 static EventGroupHandle_t ftm_ev; // bit 0: an FTM report
 static volatile int ftm_cm;       // last FTM result in cm, -1 failed
 static uint8_t ftm_peer[6];       // ... and whose SoftAP it was for
@@ -238,7 +239,7 @@ static void rng_task(void *arg)
     vTaskDelete(NULL);
 }
 
-void ranging_start(void)
+void ranging_radio_start(void)
 {
     if (rng_run) return;
     wifi_on();
@@ -264,7 +265,17 @@ void ranging_start(void)
     rng_run = true;
     messaging_transport(receive_ready == ESP_OK &&
                         (broadcast_ready == ESP_OK || broadcast_ready == ESP_ERR_ESPNOW_EXIST) ? message_radio_send : NULL);
-    xTaskCreate(rng_task, "ranging", 4096, NULL, 4, NULL);
+    if (xTaskCreate(rng_task, "ranging", 4096, NULL, 4, NULL) == pdPASS) {
+        rng_active = true;
+    } else {
+        messaging_transport(NULL);
+        rng_run = false;
+        esp_now_deinit();
+        esp_wifi_stop();
+        esp_wifi_set_mode(WIFI_MODE_STA);
+        esp_log_level_set("wifi", ESP_LOG_WARN);
+        ESP_LOGE(TAG, "ranging: task could not start");
+    }
 }
 
 void ranging_stop(void)
@@ -276,6 +287,7 @@ void ranging_stop(void)
     esp_now_deinit();
     esp_wifi_stop();
     esp_wifi_set_mode(WIFI_MODE_STA); // as wifi_on() left it
+    rng_active = false;
     esp_log_level_set("wifi", ESP_LOG_WARN);
 }
 
@@ -295,7 +307,7 @@ int ranging_get(range_t *out, int max)
     return n;
 }
 
-bool ranging_running(void) { return rng_run; }
+bool ranging_running(void) { return rng_active; }
 
 void ranging_me(uint8_t mac[6]) { esp_read_mac(mac, ESP_MAC_WIFI_STA); }
 

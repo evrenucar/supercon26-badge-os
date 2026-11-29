@@ -63,6 +63,19 @@ static void draw_messages(uint8_t *dst, int x, int y)
     text_into(dst, x + 24, y, 2, count, true);
 }
 
+static void draw_radar(uint8_t *dst, int x, int y)
+{
+    for (int row = 0; row < 16; row++) for (int col = 0; col < 16; col++) {
+        int d = (col - 8) * (col - 8) + (row - 8) * (row - 8);
+        if ((d >= 40 && d <= 56) || (d >= 9 && d <= 16)) box_into(dst, x + col, y + row, 1, 1, true);
+    }
+    for (int k = 0; k < 7; k++) box_into(dst, x + 8 + k, y + 8 - k, 1, 1, true);
+    if (!ranging_running()) {
+        for (int k = 0; k < 16; k++) box_into(dst, x + k, y + 14 - k, 2, 3, false);
+        for (int k = 0; k < 16; k++) box_into(dst, x + k, y + 15 - k, 1, 1, true);
+    }
+}
+
 // Top bar (rows 0..TOP-1) on every screen, drawn over fb by ui_frame. The buttons sit two in each top corner,
 // MENU + above A on the left, MENU - above B on the right: each label (ui_keys) sits beside its button, with a tab at
 // the edge pointing at it. In the middle: the app's name, then the username, OS version and battery.
@@ -91,10 +104,11 @@ static void draw_bar(uint8_t *dst, const char *const labels[4])
         box_into(dst, left ? 0 : W - 6, ky[k], 6, 16, true);
         text_into(dst, left ? 14 : W - 14 - len * 8 * scale, ky[k] + (2 - scale) * 4, scale, labels[k], true);
     }
-    int title_x = (W - (int)strlen(bar_app) * 16 - 92) / 2;
+    int title_x = (W - (int)strlen(bar_app) * 16 - 128) / 2;
     text_into(dst, title_x, 4, 2, bar_app, true);
     draw_wifi(dst, title_x + (int)strlen(bar_app) * 16 + 16, 4);
     draw_messages(dst, title_x + (int)strlen(bar_app) * 16 + 52, 4);
+    draw_radar(dst, title_x + (int)strlen(bar_app) * 16 + 104, 4);
     text_into(dst, x, 26, 2, mid, true);
     x += n * 16;
     if (pct != -2) { // a battery outline filled to the charge (full on USB), then "87%" or "USB"
@@ -277,6 +291,7 @@ static void panel_shutdown(void)
 
 void os_app(const app_t *app, const app_info_t *info)
 {
+    ranging_radar(false); // Clear any prior Radar lifetime, including an app's early return.
     btn_home_prompt(false); // an app cannot leave its deferred Home policy behind
     bar_app = app ? app->name : "Home";
     bar_info = info ? info->info : NULL;

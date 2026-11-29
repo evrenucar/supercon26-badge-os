@@ -6,6 +6,7 @@
 #include <string.h>
 #include "badge/badge.h"
 #include "esp_attr.h"
+#include "radar_options.h"
 
 #define NODES 32       // me + up to 31 badges
 #define MAP_X 384      // map area: x MAP_X..W, y TOP..H
@@ -95,9 +96,10 @@ static int snap(float v) { return (int)lroundf(v / SNAP) * SNAP; }
 static void run(void)
 {
     uint8_t me[6];
+    ranging_radar(true);
     ranging_me(me);
-    ui_keys("Info", NULL, "clear ghosts", "home");
     for (int frame = 0;; frame++) {
+        ui_keys("Info", "Options", "clear ghosts", "home");
         int n = ranging_get(rg, 1024);
 
         // Nodes: me, then every badge I hear, measured ones first, nearest first; known positions carried over.
@@ -190,8 +192,9 @@ static void run(void)
 
         int b = btn_get(FRAME_MS);
         if (b == BTN_PLUS) ui_info();
+        if (b == BTN_MINUS) radar_options();
         if (b == BTN_A) ui_wipe();
-        if (b == BTN_B) return; // the OS keeps ranging on every screen
+        if (b == BTN_B) { ranging_radar(false); return; }
     }
 }
 
