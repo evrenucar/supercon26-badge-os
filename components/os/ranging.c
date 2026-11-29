@@ -69,6 +69,7 @@ static rng_pair_t rng_pend[RNG_FAST]; // my results for the next BOSF
 static int rng_npend;
 static SemaphoreHandle_t rng_lock, rng_done;
 static volatile bool rng_run, rng_active, radar_enabled, messages_enabled;
+static bool message_ready; // Receive callback and broadcast peer belong to this ESP-NOW session.
 static EventGroupHandle_t ftm_ev; // bit 0: an FTM report
 static volatile int ftm_cm;       // last FTM result in cm, -1 failed
 static uint8_t ftm_peer[6];       // ... and whose SoftAP it was for
@@ -247,7 +248,7 @@ void ranging_radio_set(unsigned features)
     bool radar = (features & RNG_RADAR) != 0, messages = (features & RNG_MESSAGES) != 0;
     if (rng_active && (radar || messages) && radar_enabled == radar) {
         messages_enabled = messages;
-        messaging_transport(messages ? message_radio_send : NULL);
+        messaging_transport(messages && message_ready ? message_radio_send : NULL);
         return;
     }
     ranging_radio_stop();
@@ -272,13 +273,15 @@ void ranging_radio_set(unsigned features)
     esp_err_t receive_ready = esp_now_register_recv_cb(rng_recv);
     esp_err_t broadcast_ready = esp_now_add_peer(&(esp_now_peer_info_t){.peer_addr = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF}, .channel = RNG_CH,
                                             .ifidx = WIFI_IF_STA});
+    message_ready = receive_ready == ESP_OK &&
+                    (broadcast_ready == ESP_OK || broadcast_ready == ESP_ERR_ESPNOW_EXIST);
     radar_enabled = radar; messages_enabled = messages; rng_run = true;
-    messaging_transport(messages && receive_ready == ESP_OK &&
-                        (broadcast_ready == ESP_OK || broadcast_ready == ESP_ERR_ESPNOW_EXIST) ? message_radio_send : NULL);
+    messaging_transport(messages && message_ready ? message_radio_send : NULL);
     if (xTaskCreate(rng_task, "ranging", 4096, NULL, 4, NULL) == pdPASS) {
         rng_active = true;
     } else {
         messaging_transport(NULL);
+        message_ready = false;
         rng_run = false;
         rng_active = radar_enabled = messages_enabled = false;
         esp_now_deinit();
@@ -293,6 +296,7 @@ void ranging_radio_stop(void)
 {
     if (!rng_run) return;
     messaging_transport(NULL); // serialize bounded sends before ESP-NOW deinit/radio takeover
+    message_ready = false;
     rng_run = false;
     xSemaphoreTake(rng_done, pdMS_TO_TICKS(5000));
     esp_now_deinit();
