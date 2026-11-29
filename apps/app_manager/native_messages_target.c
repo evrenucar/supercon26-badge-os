@@ -2,6 +2,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "badge/badge.h"
+#include "badge/ranging.h"
 #include "native_messages.h"
 #include "native_messages_portal.h"
 
@@ -11,7 +12,7 @@ static am_result_t begin(void *ctx)
 {
     (void)ctx;
     if(active || am_msg_portal_attempted())return AM_BUSY;
-    active=true;launched=false;return AM_OK;
+    active=true;launched=false;ranging_messages(true);return AM_OK;
 }
 static int32_t start(void *ctx)
 { (void)ctx;if(!launched){show_info(3000);launched=true;}return messaging_start(); }
@@ -60,8 +61,10 @@ static am_result_t finish(void *ctx)
 {
     (void)ctx;
     if(am_msg_portal_attempted())return AM_BUSY; // Original AP/DNS/HTTP have boot lifetime, including partial failure.
-    active=false;return AM_OK; // Shared store/radio/unread service remains OS-owned.
+    active=false;ranging_messages(false);return AM_OK; // Shared store/radio/unread service remains OS-owned.
 }
+static int32_t activity_get(void *ctx){(void)ctx;return ranging_messages_always_on();}
+static int32_t activity_save(void *ctx,uint32_t enabled){(void)ctx;return ranging_set_messages_always_on(enabled!=0);}
 const am_native_messages_t am_native_messages_target={.begin=begin,.start=start,.snapshot=snapshot,
     .read_thread=read_thread,.status=status,.utc_now=utc_now,.portal_start=portal_start,.portal_view=portal_view,
-    .info=info,.finish=finish};
+    .info=info,.activity_get=activity_get,.activity_save=activity_save,.finish=finish};

@@ -4,7 +4,7 @@ idf_component_register(SRCS "app_manager.c" "manager_ui.c" "home_apps.c" "manage
                            "native_codex.c" "native_codex_target.c"
                            "native_hackaday.c" "native_had_target.c" "native_had_http.c" "native_had_decode.c" "native_had_url.c"
                            "native_messages.c" "native_messages_target.c" "native_messages_portal.c"
-                           "native_doom.c" "native_doom_target.c"
+                           "native_doom.c" "native_doom_target.c" "native_radar.c" "native_radar_target.c"
                            "package_source.c" "package_http.c" "package_config.c" "video_asset.c" "video_source.c"
                            "txn_json.c" "txn_package.c" "txn_store.c" "txn_vfs.c"
                            "txn_geometry.c" "txn_crypto_psa.c" "txn_littlefs.c"

@@ -11,6 +11,7 @@
 #include "native_hackaday.h"
 #include "native_messages.h"
 #include "native_doom.h"
+#include "native_radar.h"
 #include "include/badge/face_store.h"
 
 // A configured channel supplies strong public descriptors for these fixed IDs.
@@ -20,6 +21,7 @@ const am_source_config_t am_hackaday_source_config __attribute__((weak))={0};
 const am_source_config_t am_messages_source_config __attribute__((weak))={0};
 const am_source_config_t am_doom_source_config __attribute__((weak))={0};
 const am_source_config_t am_clock_faces_source_config __attribute__((weak))={0};
+const am_source_config_t am_radar_source_config __attribute__((weak))={0};
 
 typedef struct {
     am_littlefs_t filesystem;am_psa_context_t crypto;
@@ -135,6 +137,7 @@ static bool home_end(void *context) { (void)context;return btn_home_prompt_end()
 static am_result_t launch(void *context,const uint8_t *copy,size_t size,const am_metadata_t *meta)
 {
     target_t *t=context;
+    if(!strcmp(meta->id,"radar"))return app_manager_launch_radar_snapshot(copy,size,meta,&am_native_radar_target);
     if(!strcmp(meta->id,"messaging"))return app_manager_launch_messages_snapshot(copy,size,meta,&am_native_messages_target);
     if(!strcmp(meta->id,"hackaday"))return app_manager_launch_hackaday_snapshot(copy,size,meta,&am_native_hackaday_target);
     if(!strcmp(meta->id,"codex_board"))return app_manager_launch_codex_snapshot(copy,size,meta,&am_native_codex_target);
@@ -193,12 +196,14 @@ static am_result_t setup_target(am_controller_t *controller,const am_source_conf
         if(!strcmp(am_catalogue[i].id,"hackaday"))target.sources[i]=hackaday;
         if(!strcmp(am_catalogue[i].id,"messaging"))target.sources[i]=messages;
         if(!strcmp(am_catalogue[i].id,"doom"))target.sources[i]=&am_doom_source_config;
+        if(!strcmp(am_catalogue[i].id,"radar"))target.sources[i]=&am_radar_source_config;
         if(am_data_id(am_catalogue[i].id))target.sources[i]=&am_clock_faces_source_config;
     }
     target.trust=config && config->public_key?config:rocks && rocks->public_key?rocks:
         video && video->code && video->code->public_key?video->code:codex && codex->public_key?codex:
         hackaday && hackaday->public_key?hackaday:messages && messages->public_key?messages:
-        am_doom_source_config.public_key?&am_doom_source_config:&am_clock_faces_source_config;
+        am_doom_source_config.public_key?&am_doom_source_config:
+        am_clock_faces_source_config.public_key?&am_clock_faces_source_config:&am_radar_source_config;
     const am_source_config_t *trust=target.trust;
     target.source=(am_source_t){.config=config};target.source_ready=am_https_enabled() && am_source_config_valid(config);
     target.trust_ready=trust && trust->public_key && trust->key_size==65 && trust->public_key[0]==4;

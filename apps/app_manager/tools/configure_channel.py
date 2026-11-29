@@ -1,4 +1,4 @@
-"""Generate public-only package configuration for the seven fixed app IDs."""
+"""Generate public-only package configuration for the seven default app IDs and optional Clock Faces/Radar."""
 import argparse
 import ipaddress
 import json
@@ -14,6 +14,7 @@ parser.add_argument('--ca', type=Path, help='PEM CA for the existing local IPv4:
 parser.add_argument('--redirect-host', help='Optional public HTTPS redirect host')
 parser.add_argument('--output', required=True, type=Path)
 parser.add_argument('--clock-faces', action='store_true', help='Include the signed Custom Clock Faces data bundle')
+parser.add_argument('--radar', action='store_true', help='Include the signed native Radar app')
 args = parser.parse_args()
 base = args.base_url.rstrip('/')
 url = urlsplit(base)
@@ -50,6 +51,8 @@ symbols = {'aliens': 'am_app_source_config', 'rocks': 'am_rocks_source_config',
            'doom': 'am_doom_source_config'}
 if args.clock_faces:
     symbols['clock_faces']='am_clock_faces_source_config'
+if args.radar:
+    symbols['radar']='am_radar_source_config'
 for app, symbol in symbols.items():
     fields = [f'.{field}={quote(base + "/" + app + "/" + name)}' for field, name in
               [('manifest_url', 'manifest.json'), ('signature_url', 'manifest.sig'), ('payload_url', 'payload.bin' if app=='clock_faces' else 'module.elf')]]

@@ -22,6 +22,8 @@ const app_t *const apps[]={NULL};const int napps=0;
 void icon_base(int x,int y){(void)x;(void)y;}
 void app_manager_ui(void){assert(0);}
 int messages_test_main(int,char **);
+int messages_old_test_main(int,char **);
+void messages_old_test_memory(void);
 void messages_test_memory(void);
 am_result_t am_video_asset_read(const am_video_asset_t *a,uint32_t o,uint8_t *p,size_t n)
 {(void)a;(void)o;(void)p;(void)n;assert(0);return AM_DISABLED;}
@@ -31,9 +33,9 @@ void elf_set_symbol_resolver(uintptr_t (*fn)(const char *))
 void elf_reset_symbol_resolver(void){assert(resolver);resolver=NULL;}
 int esp_elf_init(esp_elf_t *elf){assert(resolver);elf->initialized=1;loader_inits++;return 0;}
 int esp_elf_relocate(esp_elf_t *elf,const uint8_t *data,size_t size)
-{assert(elf->initialized && data && size==17216);return 0;}
+{assert(elf->initialized && data && size>=52 && size<=65536);return 0;}
 int esp_elf_request(esp_elf_t *elf,int mode,int argc,char **argv)
-{assert(elf->initialized && !mode && !argc && !argv);assert(messages_test_main(0,NULL)==0);return 0;}
+{assert(elf->initialized && !mode && !argc && !argv);assert((messages_sdk.old_module?messages_old_test_main(0,NULL):messages_test_main(0,NULL))==0);return 0;}
 void esp_elf_deinit(esp_elf_t *elf){assert(elf->initialized);elf->initialized=0;loader_deinits++;}
 static void register_memory(void)
 {
@@ -48,7 +50,7 @@ static void register_memory(void)
     uintptr_t here=(uintptr_t)&here;nh_memory((void *)(here-65536),131072,NH_DRAM,true);
     extern char __executable_start,etext;nh_memory(&__executable_start,(size_t)(&etext-&__executable_start),NH_DROM,false);
 #endif
-    messages_test_memory();memset(fb,0xa5,TOP*(W/8));
+    messages_test_memory();messages_old_test_memory();memset(fb,0xa5,TOP*(W/8));
 }
 void messages_test_home(void)
 {
@@ -65,7 +67,9 @@ static am_result_t launch_messages(void *ctx,const uint8_t *copy,size_t size,con
 {
     fixture_t *f=ctx;assert(!f->deferred && f->controller->lease.owner && f->host.lock_fd>=0 && !strcmp(meta->id,"messaging"));
     nh_reset();register_memory();running=f;
-    am_result_t r=app_manager_launch_messages_snapshot(copy,size,meta,&am_native_messages_target);
+    am_native_messages_t io=am_native_messages_target;
+    if(messages_sdk.legacy_api)io.activity_get=NULL,io.activity_save=NULL;
+    am_result_t r=app_manager_launch_messages_snapshot(copy,size,meta,&io);
     assert(r==AM_OK && !messages_sdk.available && am_native_host_good_return() && !messages_sdk.servers && !nh_resident_tasks);
     f->launched++;return r;
 }

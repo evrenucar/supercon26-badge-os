@@ -156,3 +156,22 @@ python3 apps/app_manager/tests/test_home_apps.py "$SIGNED_SPACEINV" "$PUBLIC_PEM
 The tests use actual C store/controller/rendering code with SDK and ELF execution
 doubles. Signed package and per-app runtime checks are in `tests/`. Host checks
 do not establish target timing, flash power-loss behavior or physical panel output.
+
+
+## Radar and Messages activity
+
+Radar is a separately installed native app in the managed Core13 profile; legacy
+builds retain the built-in app. Radar Options is on its top-right button.
+Messages Options is reached with Down past the last inbox message, then Open.
+Each feature independently defaults to active only while its app is open. An
+explicit saved Always on preference is retained. Save and Exit persists the draft;
+Cancel or Home leaves it unchanged. Message sharing/relay and saved threads are
+separate from activity. Phone keeps Wi-Fi until Home; activity changes resume
+after that takeover ends. The Radar glyph reports actual Radar activity, including
+an off mark while another app owns the radio.
+
+Each saved Always on continues even if its app is removed; choose Only in Radar
+or Only in Messages before removal to stop that feature outside the app. Removing a package preserves these independent preferences.
+The native Messages 1.0.0 API remains accepted; 1.0.1 adds optional activity
+callbacks while retaining the frozen 116-byte prefix. On an older host, 1.0.1
+keeps its original controls and omits the unavailable Options entry.

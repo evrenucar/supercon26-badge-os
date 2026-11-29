@@ -6,7 +6,7 @@
 const am_entry_t am_catalogue[AM_COUNT] = {
     {"codex_board", "Codex Board", 13240, "Sessions, quota and attention alerts on your desk.",
      "ml-sudocode; PR #5", 0, 0, true},
-    {"messaging", "Messages", 17216, "Badge threads, replies and unread markers.",
+    {"messaging", "Messages", 17216, "Badge threads, replies and unread markers. Always on continues after removal; choose Only in Messages to stop it outside the app.",
      "evrenucar; PR #6", 1, 1, true},
     {"doom", "Doom", 328676, "A Doom engine with separately managed game data.",
      "id Software / DoomGeneric", 2, -1, true},
@@ -20,6 +20,8 @@ const am_entry_t am_catalogue[AM_COUNT] = {
      "Badge OS", 6, -1, true},
     {"clock_faces", "Custom Clock Faces", 0, "Extra faces for Clock Faces.",
      "Face pack", 0, -1, false},
+    {"radar", "Radar", 14628, "Nearby badges and distances. Always on continues even if Radar is removed; choose Only in Radar to stop it outside the app.",
+     "Badge OS / apps/radar (GPL-2.0)", 7, -1, true},
 };
 
 static unsigned home_mask;

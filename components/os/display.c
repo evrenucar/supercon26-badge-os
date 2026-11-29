@@ -291,7 +291,7 @@ static void panel_shutdown(void)
 
 void os_app(const app_t *app, const app_info_t *info)
 {
-    ranging_radar(false); // Clear any prior Radar lifetime, including an app's early return.
+    ranging_radar(false); ranging_messages(false); // Clear prior foreground demands on app transitions.
     btn_home_prompt(false); // an app cannot leave its deferred Home policy behind
     bar_app = app ? app->name : "Home";
     bar_info = info ? info->info : NULL;

@@ -23,7 +23,7 @@ static const char *TAG = "os";
 
 // App Manager supplies resident installed-only descriptors, never pointers into an ELF.
 extern size_t app_manager_home_apps(const app_t **out, size_t capacity) __attribute__((weak));
-enum { HOME_EXTRA_MAX = 7 };
+enum { HOME_EXTRA_MAX = 8 };
 
 static const app_t *home_app(int i, const app_t *const extra[])
 { return i < napps ? apps[i] : extra[i - napps]; }
@@ -121,7 +121,7 @@ void home(void)
         if (usb_serial_jtag_is_driver_installed()) esp_restart(); // the app took the USB serial port (Codex Board's feed):
                                                                   // a restart hands it back to the console
         snd_stop();
-        if (!ranging_running()) wifi_off(), ranging_start(); // the app took the radio: ranging gets it back
+        if (!ranging_radio_running()) wifi_off(), ranging_start(); // the app took the radio: ranging gets it back
         leds((const uint8_t[LEDS][3]){{0}});
         ui_wipe(); // and the app through the home screen
         btn_flush();

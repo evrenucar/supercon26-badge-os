@@ -1,39 +1,64 @@
-// The preference is independent of installed apps and survives updates/removal.
+// Independent preferences survive app updates/removal. Missing/invalid means app-only.
 #include <string.h>
 #include "badge/badge.h"
 #include "ranging_private.h"
 
-static bool loaded, always_on = true, radar_active;
+static unsigned always, foreground;
+static bool loaded, suspended;
+static const char *const keys[] = {"radar_mode", "message_mode"};
 
-bool ranging_always_on(void)
+static void load(void)
 {
-    if (!loaded) {
+    if (loaded) return;
+    for (unsigned i = 0; i < 2; i++) {
         char mode[8];
-        always_on = cfg_get("radar_mode", mode, sizeof mode) != 3 || strcmp(mode, "app");
-        loaded = true;
+        if (cfg_get(keys[i], mode, sizeof mode) == 6 && !strcmp(mode, "always")) always |= 1u << i;
     }
-    return always_on;
+    loaded = true;
+}
+
+static void apply(void)
+{
+    load();
+    if (!suspended) ranging_radio_set(always | foreground);
 }
 
 void ranging_start(void)
 {
-    if (ranging_always_on() || radar_active) ranging_radio_start();
+    suspended = false; // Explicit completion of a Wi-Fi/Pong takeover.
+    apply();
 }
 
-bool ranging_set_always_on(bool enabled)
+void ranging_stop(void)
 {
-    if (ranging_always_on() != enabled) {
-        if (!cfg_set("radar_mode", enabled ? "always" : "app")) return false;
-        always_on = enabled;
+    suspended = true;
+    ranging_radio_stop(); // Foreground permissions survive temporary ownership changes.
+}
+
+static bool save(unsigned feature, bool enabled)
+{
+    load();
+    unsigned bit = 1u << feature;
+    if (!!(always & bit) != enabled) {
+        if (!cfg_set(keys[feature], enabled ? "always" : "app")) return false;
+        if (enabled) always |= bit;
+        else always &= ~bit;
     }
-    if (always_on || radar_active) ranging_start();
-    else ranging_stop();
+    apply(); // Deferred while Phone/Wi-Fi/Pong owns the radio.
     return true;
 }
 
-void ranging_radar(bool active)
+static void focus(unsigned feature, bool active)
 {
-    radar_active = active;
-    if (active) ranging_start();
-    else if (!ranging_always_on()) ranging_stop();
+    unsigned bit = 1u << feature;
+    if (active) foreground |= bit;
+    else foreground &= ~bit;
+    apply();
 }
+
+bool ranging_always_on(void) { load(); return (always & RNG_RADAR) != 0; }
+bool ranging_set_always_on(bool enabled) { return save(0, enabled); }
+void ranging_radar(bool active) { focus(0, active); }
+bool ranging_messages_always_on(void) { load(); return (always & RNG_MESSAGES) != 0; }
+bool ranging_set_messages_always_on(bool enabled) { return save(1, enabled); }
+void ranging_messages(bool active) { focus(1, active); }

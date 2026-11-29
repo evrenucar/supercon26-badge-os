@@ -13,6 +13,7 @@
 #include "native_hackaday.h"
 #include "native_messages.h"
 #include "native_doom.h"
+#include "native_radar.h"
 #include "manager_ui.h"
 #include "managed_apps.h"
 #include "home_apps.h"
@@ -41,7 +42,7 @@ am_result_t app_manager_quiesce_snapshot(void)
 }
 static am_result_t launch_snapshot(const uint8_t *copy,size_t size,const am_metadata_t *meta,
                                    const am_native_video_t *video,const am_native_codex_t *codex,
-                                   const am_native_hackaday_t *had,const am_native_messages_t *messages)
+                                   const am_native_hackaday_t *had,const am_native_messages_t *messages,const am_native_radar_t *radar)
 {
     if(initialized || resolver_active || am_native_host_live())return AM_BUSY;
     if(!copy || ((uintptr_t)copy&3u) || !meta || size!=meta->size || !am_managed_id(meta->id) || am_data_id(meta->id))return AM_IO;
@@ -50,6 +51,7 @@ static am_result_t launch_snapshot(const uint8_t *copy,size_t size,const am_meta
     if((!strcmp(meta->id,"codex_board"))!=(codex!=NULL))return AM_DISABLED;
     if((!strcmp(meta->id,"hackaday"))!=(had!=NULL))return AM_DISABLED;
     if((!strcmp(meta->id,"messaging"))!=(messages!=NULL))return AM_DISABLED;
+    if((!strcmp(meta->id,"radar"))!=(radar!=NULL))return AM_DISABLED;
     am_result_t result=am_native_elf_check((am_bytes_t){copy,size},meta->id,meta->version,meta->abi);
     if(result!=AM_OK)return result;
     memset(&loaded,0,sizeof loaded);
@@ -60,7 +62,8 @@ static am_result_t launch_snapshot(const uint8_t *copy,size_t size,const am_meta
         status=esp_elf_relocate(&loaded,copy,size);
         if(!status) {
             result=video?am_native_host_start_video(video):codex?am_native_host_start_codex(codex):
-                had?am_native_host_start_hackaday(had):messages?am_native_host_start_messages(messages):am_native_host_start_for(meta->id);
+                had?am_native_host_start_hackaday(had):messages?am_native_host_start_messages(messages):
+                radar?am_native_host_start_radar(radar):am_native_host_start_for(meta->id);
             if(result==AM_OK) {
                 status=esp_elf_request(&loaded,0,0,NULL);
                 // The pinned loader discards entry's return value. Require ordinary exit evidence.
@@ -73,15 +76,17 @@ static am_result_t launch_snapshot(const uint8_t *copy,size_t size,const am_meta
     return closed==AM_OK?result:closed;
 }
 am_result_t app_manager_launch_snapshot(const uint8_t *copy,size_t size,const am_metadata_t *meta)
-{ return launch_snapshot(copy,size,meta,NULL,NULL,NULL,NULL); }
+{ return launch_snapshot(copy,size,meta,NULL,NULL,NULL,NULL,NULL); }
 am_result_t app_manager_launch_video_snapshot(const uint8_t *copy,size_t size,const am_metadata_t *meta,const am_native_video_t *video)
-{ return launch_snapshot(copy,size,meta,video,NULL,NULL,NULL); }
+{ return launch_snapshot(copy,size,meta,video,NULL,NULL,NULL,NULL); }
 am_result_t app_manager_launch_codex_snapshot(const uint8_t *copy,size_t size,const am_metadata_t *meta,const am_native_codex_t *codex)
-{ return launch_snapshot(copy,size,meta,NULL,codex,NULL,NULL); }
+{ return launch_snapshot(copy,size,meta,NULL,codex,NULL,NULL,NULL); }
 am_result_t app_manager_launch_hackaday_snapshot(const uint8_t *copy,size_t size,const am_metadata_t *meta,const am_native_hackaday_t *had)
-{ return launch_snapshot(copy,size,meta,NULL,NULL,had,NULL); }
+{ return launch_snapshot(copy,size,meta,NULL,NULL,had,NULL,NULL); }
 am_result_t app_manager_launch_messages_snapshot(const uint8_t *copy,size_t size,const am_metadata_t *meta,const am_native_messages_t *messages)
-{ return launch_snapshot(copy,size,meta,NULL,NULL,NULL,messages); }
+{ return launch_snapshot(copy,size,meta,NULL,NULL,NULL,messages,NULL); }
+am_result_t app_manager_launch_radar_snapshot(const uint8_t *copy,size_t size,const am_metadata_t *meta,const am_native_radar_t *radar)
+{ return launch_snapshot(copy,size,meta,NULL,NULL,NULL,NULL,radar); }
 typedef struct { am_store_t *store;const am_lease_t *lease;uint32_t generation,size;const char *path; } doom_source_t;
 static size_t doom_size(void *ctx) { return ((doom_source_t *)ctx)->size; }
 static int doom_read(void *ctx,size_t off,void *out,size_t bytes)

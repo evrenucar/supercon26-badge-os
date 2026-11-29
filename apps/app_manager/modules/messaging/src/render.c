@@ -132,8 +132,11 @@ void msg_render_owned(const badge_native_api_t *a,const message_state_t *s,const
         rtext(r,20,TOP+88,2,"Storage unavailable",true);wrap(r,20,TOP+138,width-40,r->status,5);
         wrap(r,20,TOP+286,width-40,"Existing messages have not been erased. Hold top buttons for Home.",4);
     }else if(!v->opened){
-        keys(r,"Up",s->count?"Open":0,"Down",v->phone_menu?"Close menu":"Phone (send message)");
-        if(s->count){
+        keys(r,"Up",(s->count||v->options_selected)?"Open":0,"Down",v->phone_menu?"Close menu":"Phone (send message)");
+        if(v->options_selected){
+            routline(r,20,TOP+100,width-40,100,3);rtext(r,40,TOP+130,4,"Options",true);
+            wrap(r,20,TOP+240,width-40,"Message activity: Always on or only while this app is open.",4);
+        }else if(s->count){
             f=format(label,sizeof label);number(&f,v->index+1,0);add(&f," of ");number(&f,s->count,0);add(&f," / unverified");rtext(r,20,TOP+46,2,label,true);
             for(int i=0;i<nvisible;i++)card(r,20,TOP+82+i*138,width-40,126,&s->messages[visible[i]],s->count-1-visible[i]==v->index,!s->read[visible[i]],false,now);
         }else{rtext(r,20,TOP+112,3,"No messages yet",true);wrap(r,20,TOP+172,width-40,"Press Phone (send message) to write a message.",2);}
@@ -146,7 +149,7 @@ void msg_render_owned(const badge_native_api_t *a,const message_state_t *s,const
     if(available){
         rtext(r,20,H-100,2,s->count==MSG_CAP?"Full. Delete on phone.":"Public messages",true);
         rtext(r,20,H-72,2,read_result>MSG_DUP?"Read not saved; use Home":v->phone_attempted?v->phone_ok?"Phone on; sharing paused":"Phone failed; use Home":s->relay?"Nearby sharing ON":"Nearby sharing OFF",true);
-        rtext(r,20,H-36,2,"Hold top buttons: Home",true);
+        rtext(r,20,H-36,2,v->options_available&&!v->opened&&!v->phone_menu?"Down past last message: Options":"Hold top buttons: Home",true);
     }
     if(v->phone_menu)connection(r,v);
     *labels=r->labels;a->submit_frame(a->context);a->frame_idle(a->context);

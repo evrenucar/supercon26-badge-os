@@ -22,6 +22,6 @@ void app_main(void)
     ui_wipe(); // the film still shows whatever ran before the reset; frames need a known start
     battery_pct(); // one reading before Wi-Fi starts sharing ADC2
     messaging_start(); // nonfatal; unavailable/full/unknown stores remain preserved
-    ranging_start(); // on every screen, so other badges' Radar sees this one; apps that take the radio stop it
+    ranging_start(); // saved independent Always-on demands only; app-only is the default
     home();
 }

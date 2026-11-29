@@ -159,14 +159,14 @@ static int compact_core14(const char *output)
     unsigned installed=3;assert(!strcmp(am_catalogue[installed].id,"aliens"));
     local[installed].installed=true;local[installed].version="1.0.2";local[installed].size=4928;
     assert(am_order(local,order)==AM_COUNT && order[AM_COUNT-1]==installed);
-    const char *sizes[]={"~13 KiB","~17 KiB","~321 KiB","5 KiB","~13 KiB","~13 KiB","~806 KiB","<=8 KiB"};
+    const char *sizes[]={"~13 KiB","~17 KiB","~321 KiB","5 KiB","~13 KiB","~13 KiB","~806 KiB","<=8 KiB","~15 KiB"};
     am_view_t v={0};compact_audit=true;
     for(unsigned selection=0;selection<AM_COUNT;selection++) {
         memset(frame,0,sizeof frame);clear_list_audit();
         v=(am_view_t){.selected=selection,.list_scroll=999};list(&v,local);
         int y=size_row(selection,sizes[selection]);assert(y>=LIST_Y && y+40<=LIST_END);
         assert(!strcmp(list_lines[y+24],selection==installed?"1.0.2":"Not downloaded"));
-        const uint8_t *icon=selection<AM_NATIVE_COUNT?am_icons[am_catalogue[selection].icon]:am_clock_faces_icon;
+        const uint8_t *icon=am_catalogue[selection].native?am_icons[am_catalogue[selection].icon]:am_clock_faces_icon;
         for(int row=0;row<32;row++)for(int col=0;col<32;col++) {
             unsigned pixel=(unsigned)(y+4+row)*W+28+(unsigned)col;
             assert(!!(frame[pixel/8]&(0x80>>(pixel&7)))==!!(icon[row*4+col/8]&(0x80>>(col&7))));
@@ -195,7 +195,7 @@ static int compact_core14(const char *output)
     const am_controller_t sample={.state=AM_READY,.capacity=2490368,.used=64*1024,.store={.reserve_bytes=20*1024}};
     storage_status(&sample);ui_keys("Actions","Info up","Next app","Info down");ui_frame(1);ui_close();
     ink_box(330,24,300,20,false);ink_text(350,26,2,"Layout fixture",true);save(output);
-    puts("PASS Core14 compact sizes: eight scrollable 60px rows/32px icons; full names, right-aligned KiB, no Update overlap; approximate unfetched hints, verified fetched/installed priority, Video clip total and matching details; actual C renderer, synthetic inventory/storage, no device");
+    puts("PASS Core13 compact sizes: nine scrollable 60px rows/32px icons; full names, right-aligned KiB, no Update overlap; approximate unfetched hints, verified fetched/installed priority, Video clip total and matching details; actual C renderer, synthetic inventory/storage, no device");
     return 0;
 }
 static int fresh_core14(const char *output)
@@ -211,7 +211,7 @@ static int fresh_core14(const char *output)
     network_status(RIGHT,TOP+48,1);
     ui_keys("Actions","Info up","Next app","Info down");ui_frame(1);ui_close();
     ink_box(330,24,300,20,false);ink_text(350,26,2,"Layout fixture",true);save(output);
-    puts("PASS fresh Core14: eight entries, none installed, unconfigured Install disabled; actual renderer with synthetic empty inventory");
+    puts("PASS fresh Core13: nine entries, none installed, unconfigured Install disabled; actual renderer with synthetic empty inventory");
     return 0;
 }
 
@@ -246,7 +246,7 @@ int main(int argc,char **argv)
     assert(!strcmp(am_catalogue[1].name,"Messages"));
     am_local_t local[AM_COUNT]={0};am_action_t a[4];
     unsigned profile[AM_COUNT];
-    // A fresh core-only profile lists all seven, with no install source enabled.
+    // A fresh core-only profile lists all nine, with no install source enabled.
     am_home_reset();assert(am_order(local,profile)==AM_COUNT);
     for(unsigned i=0;i<AM_COUNT;i++) {
         assert(profile[i]==i && !am_is_builtin(i,&local[i]));
@@ -269,7 +269,7 @@ int main(int argc,char **argv)
     assert(strstr(rendered_text,"Built-in copy on Home."));
     // Full21 adds Messages; native SpaceInv stays separate from its Home copy.
     am_home_add("Messages");assert(am_order(local,profile)==AM_COUNT && !am_is_builtin(native,&local[native]));
-    for(unsigned i=0;i<AM_NATIVE_COUNT;i++)if(i!=native) {
+    for(unsigned i=0;i<AM_COUNT;i++)if(am_catalogue[i].native && i!=native) {
         assert(am_is_builtin(i,&local[i]));
         assert(am_actions(i,&local[i],true,a)==1 && a[0].kind==AM_DETAILS);
     }
@@ -292,7 +292,7 @@ int main(int argc,char **argv)
     details(&disabled_view,local);record_text=false;
     assert(strstr(rendered_text,"Disabled") && !strstr(rendered_text,"4928 B"));
     local[native].disabled=false;
-    unsigned order[AM_COUNT];am_order(local,order);assert(order[0]==AM_COUNT-1 && order[1]==native);
+    unsigned order[AM_COUNT];am_order(local,order);assert(order[0]==7 && order[1]==native);
     am_view_t v={.selected=native};list(&v,local);
     record_text=true;rendered_text[0]=0;details(&v,local);record_text=false;
     assert(strstr(rendered_text,local[native].version));
@@ -335,6 +335,6 @@ int main(int argc,char **argv)
     event=0;idle_once=true;assert(browse_key()==browse_events[0] && !panel_open);event=0;
     if(!setjmp(finished))app_manager_ui();
     assert(frame_count>close_count); // Quick presses reuse the open session; actions still close it.
-    puts("PASS: stock17/Full21/Core14 presence and truthful Home labels; contextual native actions; measured footer bounds; idle-close and quick navigation; actual C renderer under ASan/UBSan, no device.");
+    puts("PASS: stock17/Full21/Core13 presence and truthful Home labels; contextual native actions; measured footer bounds; idle-close and quick navigation; actual C renderer under ASan/UBSan, no device.");
     return 0;
 }

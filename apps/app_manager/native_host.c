@@ -21,6 +21,7 @@
 #include "native_messages_private.h"
 #include "native_doom_private.h"
 #include "native_host_private.h"
+#include "native_radar_private.h"
 
 enum { STOP_MS=1000, WAIT_MAX_MS=3000, EXIT_MS=600, TEXT_MAX=64 };
 _Static_assert(BTN_PLUS==0 && BTN_MINUS==1 && BTN_A==2 && BTN_B==3,"Native physical button bits");
@@ -37,7 +38,7 @@ static struct {
     am_native_video_t video;
     bool codex_mode,codex_closed_ok;
     bool had_mode,had_closed_ok;
-    bool messages_mode,messages_closed_ok;bool doom_mode;
+    bool messages_mode,messages_closed_ok;bool doom_mode,radar_mode;
 } host;
 
 static bool allowed(void *context)
@@ -57,10 +58,12 @@ static bool drawing(void *context)
     return false;
 }
 void am_native_fault(void) { atomic_store(&host.bad,true); }
+void am_native_exit(void) { host.exit_requested=host.exit_observed=true; }
 bool am_native_access(void *ctx,unsigned role,bool frame)
 {
     if((role==AM_NATIVE_CODEX && host.codex_mode) || (role==AM_NATIVE_HACKADAY && host.had_mode) ||
-       (role==AM_NATIVE_MESSAGES && host.messages_mode) || (role==AM_NATIVE_DOOM && host.doom_mode))
+       (role==AM_NATIVE_MESSAGES && host.messages_mode) || (role==AM_NATIVE_DOOM && host.doom_mode) ||
+       (role==AM_NATIVE_RADAR && host.radar_mode))
         return frame?drawing(ctx):allowed(ctx);
     am_native_fault();return false;
 }
@@ -70,8 +73,8 @@ void am_native_note_release(unsigned role)
 static uint32_t clock_ms(void) { return (uint32_t)(esp_timer_get_time()/1000); }
 static void exit_poll(uint32_t held)
 {
-    if(!host.lower_exit && !host.doom_mode)return; // Preserve Asteroids thrust/fire and Doom lower-button Use.
-    uint32_t mask=host.doom_mode?(NATIVE_PLUS|NATIVE_MINUS):(NATIVE_A|NATIVE_B);
+    if(!host.lower_exit && !host.doom_mode && !host.radar_mode)return; // Preserve Asteroids thrust/fire and Doom lower-button Use.
+    uint32_t mask=(host.doom_mode||host.radar_mode)?(NATIVE_PLUS|NATIVE_MINUS):(NATIVE_A|NATIVE_B);
     if ((held&mask)!=mask) host.chord_down=false;
     else if (!host.chord_down) host.chord_down=true,host.chord_since=clock_ms();
     else if ((uint32_t)(clock_ms()-host.chord_since)>=EXIT_MS) host.exit_requested=true;
@@ -301,6 +304,11 @@ static const badge_video_api_t video_api={
 const badge_native_api_t *badge_app_get_api(uint32_t abi,uint32_t minimum_size)
 {
     if (!allowed(&host)) return NULL;
+    if(host.radar_mode && abi==BADGE_NATIVE_ABI) {
+        const badge_native_api_t *selected=am_radar_get(minimum_size);
+        if(selected)return selected;
+        am_native_fault();return NULL;
+    }
     if(host.doom_mode && abi==BADGE_NATIVE_ABI) {
         const badge_native_api_t *selected=am_doom_get(minimum_size);
         if(selected)return selected;
@@ -351,11 +359,12 @@ bool am_native_host_good_return(void)
 am_result_t am_native_host_start(void)
 { return am_native_host_start_for("aliens"); }
 static am_result_t start_host(const char *id,const am_native_video_t *video,const am_native_codex_t *codex,
-                               const am_native_hackaday_t *had,const am_native_messages_t *messages,const am_native_doom_t *doom)
+                               const am_native_hackaday_t *had,const am_native_messages_t *messages,const am_native_doom_t *doom,
+                               const am_native_radar_t *radar)
 {
     if (am_native_host_live()) return AM_BUSY;
-    if(!id || (!video && !codex && !had && !messages && !doom && strcmp(id,"aliens") && strcmp(id,"rocks")))return AM_DISABLED;
-    host.doom_mode=doom!=NULL;host.messages_mode=messages!=NULL;host.messages_closed_ok=false;
+    if(!id || (!video && !codex && !had && !messages && !doom && !radar && strcmp(id,"aliens") && strcmp(id,"rocks")))return AM_DISABLED;
+    host.radar_mode=radar!=NULL;host.doom_mode=doom!=NULL;host.messages_mode=messages!=NULL;host.messages_closed_ok=false;
     host.had_mode=had!=NULL;host.had_closed_ok=false;
     host.codex_mode=codex!=NULL;host.codex_closed_ok=false;
     host.video_mode=video!=NULL;
@@ -368,6 +377,7 @@ static am_result_t start_host(const char *id,const am_native_video_t *video,cons
     if(had){am_result_t r=am_had_bind(had,&api);if(r!=AM_OK)return r;}
     if(messages){am_result_t r=am_messages_bind(messages,&api);if(r!=AM_OK)return r;}
     if(doom){am_result_t r=am_doom_bind(doom,&api);if(r!=AM_OK)return r;}
+    if(radar){am_result_t r=am_radar_bind(radar,&api);if(r!=AM_OK)return r;}
     host.frame=xSemaphoreCreateMutex();host.stopped=xSemaphoreCreateBinary();
     if (!host.frame || !host.stopped) {
         if (host.frame) vSemaphoreDelete(host.frame);
@@ -378,6 +388,7 @@ static am_result_t start_host(const char *id,const am_native_video_t *video,cons
         if(had)am_had_end();
         if(messages)am_messages_end();
         if(doom)am_doom_end();
+        if(radar)am_radar_end();
         return AM_FULL;
     }
     atomic_store(&host.owner,xTaskGetCurrentTaskHandle());
@@ -389,10 +400,12 @@ static am_result_t start_host(const char *id,const am_native_video_t *video,cons
         if(had)am_had_end();
         if(messages)am_messages_end();
         if(doom)am_doom_end();
+        if(radar)am_radar_end();
         return AM_FULL;
     }
     btn_flush();
-    if(had || messages)ui_keys(NULL,NULL,NULL,NULL);
+    if(radar)ui_keys("Info","Options","Clear","Home");
+    else if(had || messages)ui_keys(NULL,NULL,NULL,NULL);
     else if(codex)ui_keys(NULL,NULL,"Retry","Home");
     else if(doom)ui_keys("LEFT","RIGHT","WALK","FIRE");
     else if(host.video_mode)ui_keys("Info",NULL,"Restart","Home");
@@ -402,15 +415,17 @@ static am_result_t start_host(const char *id,const am_native_video_t *video,cons
     return AM_OK;
 }
 am_result_t am_native_host_start_for(const char *id)
-{ return start_host(id,NULL,NULL,NULL,NULL,NULL); }
+{ return start_host(id,NULL,NULL,NULL,NULL,NULL,NULL); }
 am_result_t am_native_host_start_codex(const am_native_codex_t *codex)
-{ return codex?start_host("codex_board",NULL,codex,NULL,NULL,NULL):AM_DISABLED; }
+{ return codex?start_host("codex_board",NULL,codex,NULL,NULL,NULL,NULL):AM_DISABLED; }
 am_result_t am_native_host_start_hackaday(const am_native_hackaday_t *had)
-{ return had?start_host("hackaday",NULL,NULL,had,NULL,NULL):AM_DISABLED; }
+{ return had?start_host("hackaday",NULL,NULL,had,NULL,NULL,NULL):AM_DISABLED; }
 am_result_t am_native_host_start_messages(const am_native_messages_t *messages)
-{ return messages?start_host("messaging",NULL,NULL,NULL,messages,NULL):AM_DISABLED; }
+{ return messages?start_host("messaging",NULL,NULL,NULL,messages,NULL,NULL):AM_DISABLED; }
 am_result_t am_native_host_start_doom(const am_native_doom_t *doom)
-{ return doom?start_host("doom",NULL,NULL,NULL,NULL,doom):AM_DISABLED; }
+{ return doom?start_host("doom",NULL,NULL,NULL,NULL,doom,NULL):AM_DISABLED; }
+am_result_t am_native_host_start_radar(const am_native_radar_t *radar)
+{ return radar?start_host("radar",NULL,NULL,NULL,NULL,NULL,radar):AM_DISABLED; }
 am_result_t am_native_host_start_video(const am_native_video_t *video)
 {
     if(am_native_host_live())return AM_BUSY;
@@ -418,7 +433,7 @@ am_result_t am_native_host_start_video(const am_native_video_t *video)
     uint8_t header[12];am_result_t r=am_video_asset_read(&video->asset,0,header,sizeof header);
     if(r!=AM_OK)return r;
     if(header[0]!='V' || header[1]!='I' || header[2]!='D' || header[3]!='2')return AM_BAD_RECORD;
-    return start_host("video",video,NULL,NULL,NULL,NULL);
+    return start_host("video",video,NULL,NULL,NULL,NULL,NULL);
 }
 static bool worker_parked(void)
 {
@@ -451,6 +466,7 @@ am_result_t am_native_host_stop(void)
     if(host.messages_mode){am_result_t r=am_messages_end();if(r!=AM_OK)return r;}
     vTaskDelete(host.worker);host.worker=NULL;
     if(host.doom_mode)am_doom_end();
+    if(host.radar_mode)am_radar_end();
     ui_close(); // Drawer is gone, including its last in-flight panel submission.
     vSemaphoreDelete(host.frame);vSemaphoreDelete(host.stopped);
     host.frame=host.stopped=NULL;

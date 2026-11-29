@@ -1,3 +1,4 @@
+#include "../native_radar.h"
 #define _POSIX_C_SOURCE 200809L
 #include "../txn_vfs.h"
 #define main unused_guard_vectors
@@ -31,10 +32,13 @@ static const app_t core[]={{.name="Badge"},{.name="Clock"},{.name="Update"},{.na
     {.name="Settings"},{.name="FAQ"},{.name="Clock Faces"}};
 extern const app_t app_app_manager;
 const app_t *const apps[]={&core[0],&core[1],&core[2],&core[3],&core[4],&core[5],&core[6],
-    &core[7],&core[8],&core[9],&core[10],&core[11],&core[12],&app_app_manager};
-const int napps=14;
+    #ifndef RADAR_HOME_CHECK
+    &core[7],
+#endif
+    &core[8],&core[9],&core[10],&core[11],&core[12],&app_app_manager};
+const int napps=sizeof apps/sizeof apps[0];
 const app_t app_aliens={.name="Legacy alias"}; // Pointer identity still deduplicates a renamed stock descriptor.
-const app_t app_codex_board={0},app_messaging={0},app_doom={0},app_rocks={0},app_hackaday={0},app_video={0};
+const app_t app_codex_board={0},app_messaging={0},app_doom={0},app_rocks={0},app_hackaday={0},app_video={0},app_radar={0};
 static const char *volume;
 static bool scanning,readonly_mount,host_live,resolver_live,deferred;
 static unsigned readonly_mounts,normal_mounts,filesystem_writes,network_calls,launches,deinits,stops,polls,allocs,frees;
@@ -106,6 +110,7 @@ bool am_native_video_info(void){assert(0);return false;}
 const am_native_codex_t am_native_codex_target={0};
 const am_native_hackaday_t am_native_hackaday_target={0};
 const am_native_messages_t am_native_messages_target={0};
+const am_native_radar_t am_native_radar_target={0};
 am_result_t am_native_doom_target_launch(am_store_t *s,const am_lease_t *l,const am_metadata_t *m,const char *p)
 {(void)s;(void)l;(void)m;(void)p;assert(0);return AM_DISABLED;}
 am_result_t am_native_host_start(void){assert(0);return AM_DISABLED;}
@@ -130,14 +135,14 @@ int esp_elf_request(esp_elf_t *e,int mode,int argc,char **argv)
 void esp_elf_deinit(esp_elf_t *e){assert(e->initialized && !host_live);deinits++;e->initialized=0;}
 static size_t inventory(const app_t **out)
 {
-    unsigned before=filesystem_writes;scanning=true;size_t n=app_manager_home_apps(out,7);scanning=false;
+    unsigned before=filesystem_writes;scanning=true;size_t n=app_manager_home_apps(out,AM_NATIVE_COUNT);scanning=false;
     assert(filesystem_writes==before && allocs==frees && !network_calls && !deferred);return n;
 }
 #ifndef AM_HOME_DRIVER_NO_MAIN
-static void seed(const char *assets)
+static void seed(const char *assets,const char *id)
 {
-    am_workspace_t *work=calloc(1,sizeof *work);assert(work);am_host_t host;am_store_t s={.app_id="aliens",.runtime={"esp32s3","6.0.2","2.1.0",2},.work=work,.crypto=real_crypto};
-    char root[AM_VFS_PATH_MAX];snprintf(root,sizeof root,"%s/aliens",volume);assert(am_host_io(&host,root,0x100000,&s.io)==AM_OK);
+    am_workspace_t *work=calloc(1,sizeof *work);assert(work);am_host_t host;am_store_t s={.app_id=id,.runtime={"esp32s3","6.0.2","2.1.0",2},.work=work,.crypto=real_crypto};
+    char root[AM_VFS_PATH_MAX];snprintf(root,sizeof root,"%s/%s",volume,id);assert(am_host_io(&host,root,0x100000,&s.io)==AM_OK);
     uint8_t manifest[4096],sig[128],elf[65536];size_t sizes[3];uint8_t *buffers[]={manifest,sig,elf};const size_t caps[]={4096,128,65536};
     const char *names[]={"manifest.json","manifest.sig","module.elf"};
     for(unsigned i=0;i<3;i++){char path[512];snprintf(path,sizeof path,"%s/%s",assets,names[i]);FILE *f=fopen(path,"rb");assert(f);sizes[i]=fread(buffers[i],1,caps[i],f);assert(feof(f) && !fclose(f));}
@@ -145,12 +150,22 @@ static void seed(const char *assets)
 }
 int main(int argc,char **argv)
 {
-    assert(argc==4);volume=argv[1];assert(am_openssl_crypto(argv[2],&real_crypto)==AM_OK);reset();mount_result=ESP_OK;seed(argv[3]);
+    assert(argc==4);volume=argv[1];assert(am_openssl_crypto(argv[2],&real_crypto)==AM_OK);reset();mount_result=ESP_OK;
+#ifdef RADAR_HOME_CHECK
+    seed(argv[3],"radar");const app_t *radar_out[AM_NATIVE_COUNT];
+    assert(inventory(radar_out)==1 && !strcmp(radar_out[0]->name,"Radar"));
+    const app_t *stable=radar_out[0];assert(inventory(radar_out)==1 && radar_out[0]==stable);
+    const app_t legacy={.name="Radar"};assert(same_app(&legacy,8));
+    am_controller_t c;assert(am_target_start(&c)==AM_OK);assert(am_controller_action(&c,8,AM_UNINSTALL)==AM_OK);assert(am_controller_shutdown(&c)==AM_OK);
+    assert(inventory(radar_out)==0 && !network_calls && allocs==frees);
+    am_openssl_close(&real_crypto);puts("PASS signed Radar installed-only Home shortcut at stable ID8 with data hole7, legacy dedup and uninstall removal; actual read-only provider/store, SDK doubled.");return 0;
+#else
+    seed(argv[3],"aliens");
     char unfinished[AM_VFS_PATH_MAX];snprintf(unfinished,sizeof unfinished,"%s/aliens/stage/unfinished",volume);
     FILE *pending=fopen(unfinished,"wb");assert(pending && fputs("preserve during Home scan",pending)>=0 && !fclose(pending));
     const app_t named={.name="SpaceInv"},id_named={.name="aliens"};assert(same_app(&app_aliens,3) && same_app(&named,3) && same_app(&id_named,3));
-    const app_t *out[7];unsigned before=mounts;assert(!app_manager_home_apps(NULL,0) && mounts==before);
-    assert(inventory(out)==1 && !strcmp(out[0]->name,"SpaceInv"));for(unsigned i=1;i<7;i++)assert(!out[i]);
+    const app_t *out[AM_NATIVE_COUNT];unsigned before=mounts;assert(!app_manager_home_apps(NULL,0) && mounts==before);
+    assert(inventory(out)==1 && !strcmp(out[0]->name,"SpaceInv"));for(unsigned i=1;i<AM_NATIVE_COUNT;i++)assert(!out[i]);
     const app_t *stable=out[0];assert(inventory(out)==1 && out[0]==stable);
     assert(!access(unfinished,F_OK)); // Inventory did not run recovery or clean the abandoned stage.
     char path[AM_VFS_PATH_MAX],record[512];snprintf(path,sizeof path,"%s/aliens/active/app.json",volume);
@@ -164,8 +179,11 @@ int main(int argc,char **argv)
     assert(inventory(out)==1);out[0]->run();assert(launches==1 && deinits==1 && stops==3 && polls==1 && !host_live && !resolver_live && allocs==frees);
     assert(access(unfinished,F_OK) && errno==ENOENT); // Normal authenticated Open retained its existing recovery path.
     am_controller_t c;assert(am_target_start(&c)==AM_OK);assert(am_controller_action(&c,3,AM_UNINSTALL)==AM_OK);assert(am_controller_shutdown(&c)==AM_OK);
-    assert(inventory(out)==0);for(unsigned i=0;i<7;i++)assert(!out[i]);
+    assert(inventory(out)==0);for(unsigned i=0;i<AM_NATIVE_COUNT;i++)assert(!out[i]);
     assert(readonly_mounts==6 && normal_mounts==2 && mounts==8 && unmounts==7 && allocs==frees && !network_calls);
     am_openssl_close(&real_crypto);puts("PASS installed-only Home provider: genuine signed SpaceInv inventory and normal authenticated Open, read-only/no-create scan, no network/recovery, stable names/descriptors and stock dedup, busy-safe cleanup, uninstall refresh removes stale shortcut; SDK/loader doubled, no shared Home/device");
+#endif
 }
 #endif
+
+am_result_t am_native_host_start_radar(const am_native_radar_t *r){(void)r;assert(0);return AM_DISABLED;}

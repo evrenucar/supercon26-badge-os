@@ -7,6 +7,7 @@
 #include "esp_netif.h"
 #include "esp_wifi.h"
 #include "badge/badge.h"
+#include "wifi_private.h"
 
 static EventGroupHandle_t wifi_ev; // bit 0: got an IP
 static volatile bool wifi_join;    // keep (re)joining the badge Wi-Fi
@@ -23,9 +24,8 @@ static void on_wifi(void *arg, esp_event_base_t base, int32_t id, void *data)
         esp_wifi_connect();
 }
 
-void wifi_on(void)
+void wifi_radio_on(void)
 {
-    ranging_stop(); // an app that wants the radio gets it: ranging is back at the next home screen / reboot
     if (!wifi_ev) { // the driver is set up once and kept; on/off only starts and stops the radio
         wifi_ev = xEventGroupCreate();
         ESP_ERROR_CHECK(esp_netif_init());
@@ -40,6 +40,12 @@ void wifi_on(void)
         esp_event_handler_register(IP_EVENT, ESP_EVENT_ANY_ID, on_wifi, NULL);
     }
     esp_wifi_start(); // already running: harmless error
+}
+
+void wifi_on(void)
+{
+    ranging_stop();
+    wifi_radio_on();
 }
 
 bool wifi_connect(int timeout_ms)

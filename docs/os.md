@@ -33,7 +33,7 @@ power, flash) is in [DEVICE_INFO.md](DEVICE_INFO.md).
 6. `ui_wipe`: the film to a known all-white state, which the display driver needs to start from.
 7. `battery_pct`: one reading before Wi-Fi starts sharing ADC2.
 8. `messaging_start`: a nonfatal bounded message service; unknown/full/unavailable storage stays preserved.
-9. `ranging_start`: other badges' Radar sees this badge from now on.
+9. `ranging_start`: apply independent Radar/Messages preferences; missing/invalid means app-only, so neither starts at boot without saved Always on.
 10. `home`: the first home screen frame marks this firmware good (`esp_ota_mark_app_valid_cancel_rollback`). A new
    version that never gets here is rolled back by the bootloader at the next reset.
 
@@ -99,18 +99,24 @@ the session opens (it breaks the calm frames). So `ui_frame` costs ~35 ms plus w
 | `main/home.c` | which app runs; after it returns: USB, sound, the radio, the LEDs |
 
 ## Radio
-- Ranging runs on every screen: Wi-Fi in APSTA mode on channel 1, a hidden SoftAP (`badge-os`) as this badge's FTM
-  responder, power save off. Two ESP-NOW broadcasts: `BOSR` about once a second (the SoftAP MAC, up to 8 own ranges,
+- Radar and Messages have independent app-only defaults and saved Always on opt-ins. Physical radio activity is
+  their combined demand. Radar uses APSTA on channel 1 with a hidden SoftAP (`badge-os`) FTM responder; Messages
+  alone uses STA with no Radar responder, FTM sessions or ranging beacons. Both use power save off while active.
+  Radar sends two ESP-NOW broadcasts: `BOSR` about once a second (the SoftAP MAC, up to 8 own ranges,
   the username; byte for byte what v0.8 badges understand) and `BOSF` about every 250 ms (raw FTM results, so the
   measured badge needs not measure back). Details and measurements: `apps/radar/RADAR_RESEARCH.md`.
 - An app that needs the radio otherwise calls `wifi_on` (ESP-NOW on its own channel, e.g. Pong) or `wifi_connect`
   (the saved network: Online update, Clock, Hackaday, Weather). Both stop ranging first. Never use ESP-NOW while
   ranging runs.
-- An app done with the network but staying open: `wifi_off()`, then `ranging_start()`.
-- Back home, `home.c` gives the radio back: if ranging is not running, `wifi_off()` and `ranging_start()`.
+- An app done with the network but staying open: `wifi_off()`, then `ranging_start()` to resume the saved/foreground
+  policy. Saving activity during a takeover persists the preference without restarting the radio.
+- App transitions clear both foreground scopes. Back home, `home.c` resumes the policy with `wifi_off()` and
+  `ranging_start()` when the shared service is stopped. Explicit Always on survives app removal; neither app
+  runs in the background by default.
 - The Settings app runs its own SoftAP and restarts the badge when it is done.
-- Messages shares the existing receive callback/broadcast peer while ranging owns the radio. Its bounded
-  service detaches before a network/phone takeover and attaches when ranging resumes; no second ESP-NOW owner.
+- Messages uses the existing receive callback/broadcast peer only when its own activity is allowed. Its resident
+  bounded store/worker remains available; transport detaches before a network/phone takeover and resumes with
+  the policy, with no second ESP-NOW owner. Radar-only activity never receives or relays Messages.
   Names and phone timestamps are unverified, messages are public, and relay is optional (ON for a new store).
 
 ## Back home
@@ -118,7 +124,7 @@ After an app's `run()` returns, `home.c`:
 1. restarts the badge if the app made USB a host (`usb_host_lib_info`) or installed the USB serial driver: on the home
    screen the badge must always be flashable over USB, with its log on the console;
 2. stops sound;
-3. gives the radio back to ranging;
+3. resumes the independent radio activity policy;
 4. turns the LEDs off;
 5. wipes the panel.
 

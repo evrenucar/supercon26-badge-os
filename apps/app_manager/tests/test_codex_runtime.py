@@ -12,7 +12,7 @@ flags=['cc','-std=c11','-D_POSIX_C_SOURCE=200809L','-Wall','-Wextra','-Werror','
 # Function-like renames keep ABI struct member names unchanged. Module calls go
 # through the real host callbacks to these OS doubles, without global collisions.
 renames=[f'-D{n}(...)' + f'=nh_{n}(__VA_ARGS__)' for n in ['box','text','ui_keys','ui_frame','ui_close','ui_wipe']]
-host=['native_host.c','native_codex.c','native_hackaday.c','native_messages.c','native_doom.c','native_codex_target.c','tests/native_host_double.c']
+host=['native_host.c','native_codex.c','native_hackaday.c','native_messages.c','native_doom.c','native_radar.c','native_codex_target.c','tests/native_host_double.c']
 module=['tests/codex_controller_host.c','tests/codex_module_host.c','modules/codex_board/cb_native_view.c',
         'modules/codex_board/board_view.c','modules/codex_board/board_feed.c',
         'modules/codex_board/board_stream.c','modules/codex_board/board_alert.c','modules/codex_board/cb_format.c']

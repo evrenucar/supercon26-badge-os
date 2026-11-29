@@ -14,7 +14,7 @@ void leds_init(void);    // all off: they still show whatever ran before the res
 void cfg_storage_init(bool ready); // boot NVS result; never auto-erase existing data
 void os_launch_info(void); // three-second card before the normal app-entry wipe
 void os_app(const app_t *app, const app_info_t *info); // an app starts: its name in the top bar, MENU+/- go home; NULL = back home
-bool ranging_running(void);
+bool ranging_radio_running(void); // either permitted feature owns the shared ESP-NOW transport
 
 // Shared by the OS modules.
 extern volatile bool in_app;     // an app runs (os_app)

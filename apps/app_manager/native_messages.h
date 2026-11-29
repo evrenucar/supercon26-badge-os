@@ -13,6 +13,8 @@ typedef struct {
     int32_t (*portal_start)(void *,const uint8_t *);
     int32_t (*portal_view)(void *,badge_msg_phone_t *);
     int32_t (*info)(void *);
+    int32_t (*activity_get)(void *);
+    int32_t (*activity_save)(void *,uint32_t);
     am_result_t (*finish)(void *); // Always AM_BUSY after any portal attempt until Home reboot.
 } am_native_messages_t;
 extern const am_native_messages_t am_native_messages_target;

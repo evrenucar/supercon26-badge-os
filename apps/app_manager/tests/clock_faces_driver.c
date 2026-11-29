@@ -29,14 +29,14 @@ int main(int argc,char **argv)
         uint8_t bytes[BADGE_FACE_PACK_MAX_BYTES+1];size_t size=123;scanning=true;
         bool loaded=app_manager_clock_faces_load(bytes+1,sizeof bytes-1,&size);scanning=false;
         assert(!filesystem_writes && !network_calls && allocs==frees && !launches && !deferred);
-        const app_t *out[7];assert(inventory(out)==0);
+        const app_t *out[AM_NATIVE_COUNT];assert(inventory(out)==0);
         badge_face_pack_t pack;memset(&pack,0,sizeof pack);
         if(loaded)assert(size && badge_face_pack_decode(bytes+1,size,&pack));else assert(!size);
         printf("{\"loaded\":%s,\"size\":%zu,\"version\":\"%s\",\"allocs\":%u,\"writes\":%u}\n",
             loaded?"true":"false",size,loaded?pack.faces[0].version:"",allocs,filesystem_writes);
     } else if(!strcmp(argv[3],"actions") || !strcmp(argv[3],"remove")) {
         am_controller_t c;assert(am_target_start(&c)==AM_OK);
-        unsigned id=AM_COUNT-1;assert(!strcmp(am_catalogue[id].id,"clock_faces"));
+        unsigned id=7;assert(!strcmp(am_catalogue[id].id,"clock_faces"));
         am_action_t actions[4];size_t n=am_actions(id,&c.local[id],true,actions);
         assert(c.local[id].installed && n==3);
         for(size_t i=0;i<n;i++)assert(actions[i].kind!=AM_OPEN);

@@ -4,8 +4,9 @@
 #include "badge/badge.h"
 #include "native_messages_private.h"
 #include "native_host_private.h"
+#include "badge_messages_options_api.h"
 static struct {
-    am_native_messages_t io;badge_messages_api_t api;
+    am_native_messages_t io;badge_messages_options_api_t api;
     bool bound,closed,available,attempted;char labels[4][21];
 } messages;
 static bool permitted(void *ctx,bool frame)
@@ -101,6 +102,14 @@ static int32_t release(void *ctx)
     if(messages.io.finish(messages.io.context)!=AM_OK)return 0;
     messages.closed=true;am_native_note_release(AM_NATIVE_MESSAGES);return 1;
 }
+static int32_t activity_get(void *ctx)
+{return permitted(ctx,false)&&messages.io.activity_get?messages.io.activity_get(messages.io.context):0;}
+static int32_t activity_save(void *ctx,uint32_t enabled)
+{
+    if(!permitted(ctx,false)||!messages.io.activity_save)return 0;
+    if(enabled>1){am_native_fault();return 0;}
+    return messages.io.activity_save(messages.io.context,enabled)==1;
+}
 am_result_t am_messages_bind(const am_native_messages_t *io,const badge_native_api_t *base)
 {
     if(!io || !base || !io->begin || !io->start || !io->snapshot || !io->read_thread || !io->status ||
@@ -108,12 +117,14 @@ am_result_t am_messages_bind(const am_native_messages_t *io,const badge_native_a
     if(messages.bound)return AM_BUSY;
     am_result_t r=io->begin(io->context);if(r!=AM_OK)return r;
     memset(&messages,0,sizeof messages);messages.io=*io;messages.bound=true;
-    messages.api=(badge_messages_api_t){.base=*base,.start=start,.key=key,.keys=keys,.snapshot=snapshot,
+    messages.api.messages=(badge_messages_api_t){.base=*base,.start=start,.key=key,.keys=keys,.snapshot=snapshot,
         .read_thread=read_thread,.status=status,.utc_now=utc_now,.portal_start=portal_start,.portal_view=portal_view,
-        .info=info,.release=release};messages.api.base.struct_size=sizeof messages.api;return AM_OK;
+        .info=info,.release=release};messages.api.activity_get=activity_get;messages.api.activity_save=activity_save;
+    messages.api.messages.base.struct_size=io->activity_get&&io->activity_save?sizeof messages.api:sizeof(badge_messages_api_t);return AM_OK;
 }
 const badge_native_api_t *am_messages_get(uint32_t minimum)
-{return messages.bound && !messages.closed && (minimum<=sizeof(badge_native_api_t) || minimum==sizeof messages.api)?&messages.api.base:NULL;}
+{return messages.bound && !messages.closed && (minimum<=sizeof(badge_native_api_t) || minimum==sizeof(badge_messages_api_t) ||
+    (minimum==sizeof messages.api && messages.io.activity_get && messages.io.activity_save))?&messages.api.messages.base:NULL;}
 am_result_t am_messages_end(void)
 {
     if(!messages.bound)return AM_OK;

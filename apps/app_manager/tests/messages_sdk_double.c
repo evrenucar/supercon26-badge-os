@@ -7,12 +7,15 @@
 #include "esp_http_server.h"
 #include "esp_wifi.h"
 #include "badge/badge.h"
+#include "badge/ranging.h"
 #include "message_store.h"
 #include "native_host_double.h"
 #include "native_messages_portal.h"
 #include "messages_sdk_double.h"
 messages_sdk_t messages_sdk;
 static message_db_t database;
+static const char *test_mode;
+static bool msg_activity;
 static const char *store_path;
 static httpd_uri_t routes[3];
 static char page_key[33];
@@ -26,7 +29,7 @@ static int persist(void *ctx,const message_state_t *s,uint64_t generation)
 }
 void messages_sdk_init(const char *path,const char *mode)
 {
-    store_path=path;messages_sdk=(messages_sdk_t){.available=strcmp(mode,"unavailable")!=0,.fail_server=!strcmp(mode,"failure")};
+    store_path=path;test_mode=mode;msg_activity=false;messages_sdk=(messages_sdk_t){.available=strcmp(mode,"unavailable")!=0 && strcmp(mode,"old-host")!=0 && strcmp(mode,"old-module")!=0,.legacy_api=!strcmp(mode,"old-host"),.old_module=!strcmp(mode,"old-module"),.fail_server=!strcmp(mode,"failure")};
     database=(message_db_t){.ready=true,.persist=persist};FILE *f=fopen(path,"rb");
     if(f){uint8_t bytes[MSG_SNAPSHOT_BYTES];size_t n=fread(bytes,1,sizeof bytes,f);assert(!ferror(f) && !fclose(f));
         assert(message_unpack(&database.state,&database.generation,bytes,n));}
@@ -103,8 +106,29 @@ int btn_get(int timeout)
 {
     int result=nh_core_btn_get(timeout);if(timeout!=1000)return result;
     unsigned step=++messages_sdk.reader_keys;
+    if(!strncmp(test_mode,"options-",8)) {
+        bool fail=!strcmp(test_mode,"options-fail"),cancel=!strcmp(test_mode,"options-cancel");
+        if(step==1)return BTN_A;
+        if(step==2)return BTN_MINUS;
+        if(step==3)return BTN_PLUS;
+        if(step==4)return cancel?BTN_MINUS:BTN_B;
+        if(fail && step==5)return BTN_MINUS;
+        unsigned done=fail?6:5;
+        if(step==done) {
+            assert(!messages_sdk.reads && !messages_sdk.writes && !messages_sdk.servers);
+            assert(messages_sdk.activity_writes==(unsigned)!cancel);
+            assert(msg_activity==(!fail&&!cancel));
+            messages_sdk.available=false;return -1; // Simulate original unavailable-store exit after inspecting Options.
+        }
+        assert(step==done+1);return BTN_B;
+    }
     if(!messages_sdk.available)return step==1?BTN_PLUS:BTN_B;
     if(step==1 || step==2 || step==4)return BTN_MINUS;
     if(step==3)return BTN_B;
     assert(step==5);messages_test_home();assert(0);return -1;
 }
+
+// Independent radio preference is host-owned; the unchanged Phone fixture models suspension.
+void ranging_messages(bool enabled){(void)enabled;}
+bool ranging_messages_always_on(void){return msg_activity;}
+bool ranging_set_messages_always_on(bool enabled){messages_sdk.activity_writes++;if(!strcmp(test_mode,"options-fail"))return false;msg_activity=enabled;return true;}

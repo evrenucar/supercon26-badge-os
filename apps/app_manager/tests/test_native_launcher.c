@@ -1,3 +1,4 @@
+#include "../native_radar.h"
 // Actual app_manager.c, with explicit loader/host-lifecycle doubles, never ELF execution.
 #include <assert.h>
 #include <stdio.h>
@@ -169,3 +170,5 @@ int esp_elf_relocate_source(esp_elf_t *e,const elf_source_t *s) {(void)e;(void)s
 
 size_t am_home_apps_inventory(const app_t **out,size_t capacity)
 {(void)out;(void)capacity;assert(!"Home provider is outside this sealed app fixture");return 0;}
+
+am_result_t am_native_host_start_radar(const am_native_radar_t *r){(void)r;assert(0);return AM_DISABLED;}

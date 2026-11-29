@@ -3,7 +3,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-enum { AM_NATIVE_COUNT=7, AM_COUNT=8, AM_ICON_BYTES=128, AM_SHOT_BYTES=2240 };
+enum { AM_NATIVE_COUNT=8, AM_COUNT=9, AM_ICON_BYTES=128, AM_SHOT_BYTES=2240 };
 typedef struct {
     const char *id, *name;
     uint32_t package_bytes_hint; // Curated ELF estimate; verified receipt sizes take priority.

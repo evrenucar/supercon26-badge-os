@@ -6,11 +6,12 @@ typedef struct {
     uint8_t selected[16], active[16], anchor[16], known[MSG_CAP][16];
     int known_count;
     int index, offset;
+    bool options_available, options_selected;
     bool opened, phone_menu, phone_attempted, phone_ok, acknowledge;
 } msg_view_t;
 enum { MSG_KEY_PLUS, MSG_KEY_MINUS, MSG_KEY_A, MSG_KEY_B };
 typedef struct {
-    bool repaint, exit, info, phone, phone_has_thread, phone_sets_status;
+    bool repaint, exit, info, options, phone, phone_has_thread, phone_sets_status;
     uint8_t thread[16];
 } msg_actions_t;
 bool msg_view_sync(const message_state_t *s,msg_view_t *v);

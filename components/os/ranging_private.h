@@ -1,4 +1,6 @@
 #pragma once
 
-// Radio implementation; callers resume through the policy-aware ranging_start.
-void ranging_radio_start(void);
+// Existing shared radio transport; feature demands are reconciled by ranging_policy.c.
+enum { RNG_RADAR=1u, RNG_MESSAGES=2u };
+void ranging_radio_set(unsigned features);
+void ranging_radio_stop(void);

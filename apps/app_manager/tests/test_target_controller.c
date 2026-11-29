@@ -1,3 +1,4 @@
+#include "../native_radar.h"
 // Reuse count-only platform doubles, not the old guard main/vector execution.
 #define main unused_guard_vectors
 #include "test_littlefs_guard.c"
@@ -16,6 +17,7 @@
 #include "../native_messages.h"
 #include "../native_doom.h"
 const am_native_messages_t am_native_messages_target={0};
+const am_native_radar_t am_native_radar_target={0};
 am_result_t app_manager_launch_messages_snapshot(const uint8_t *copy,size_t size,const am_metadata_t *meta,const am_native_messages_t *v)
 {(void)copy;(void)size;(void)meta;(void)v;assert(0);return AM_IO;}
 const am_native_hackaday_t am_native_hackaday_target={0};
@@ -98,7 +100,7 @@ static unsigned aliens_index(void)
         if(am_catalogue[i].native)native_count++;
         if(!strcmp(am_catalogue[i].id,"aliens"))selected=i;
     }
-    assert(selected<AM_COUNT && native_count==7 && am_catalogue[selected].native);
+    assert(selected<AM_COUNT && native_count==AM_NATIVE_COUNT && am_catalogue[selected].native);
     assert(!strcmp(am_catalogue[selected].name,"SpaceInv"));return selected;
 }
 static void reset_counts(void)
@@ -223,3 +225,5 @@ int main(void)
 
 am_result_t am_native_doom_target_launch(am_store_t *s,const am_lease_t *l,const am_metadata_t *m,const char *p)
 {(void)s;(void)l;(void)m;(void)p;assert(0);return AM_DISABLED;}
+
+am_result_t app_manager_launch_radar_snapshot(const uint8_t *p,size_t n,const am_metadata_t *m,const am_native_radar_t *r){(void)p;(void)n;(void)m;(void)r;assert(0);return AM_DISABLED;}

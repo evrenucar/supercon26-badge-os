@@ -339,7 +339,7 @@ void app_manager_ui(void)
 }
 void am_manager_open_installed(unsigned id)
 {
-    if(id>=AM_NATIVE_COUNT)return;
+    if(id>=AM_COUNT || !am_catalogue[id].native)return;
     am_result_t r=am_target_start(&controller);
     if(r==AM_BUSY && !controller.opened && !controller.store.work &&
        !controller.execution_copy && !controller.lease.owner)return; // No owned context to shut down.

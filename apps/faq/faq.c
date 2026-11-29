@@ -53,8 +53,16 @@ static const struct {
      "can rotate or mirror: there is no\n"
      "compass bearing.\n"
      "\n"
+     "Radar and Messages each default to\n"
+     "active only inside their own app.\n"
+     "Choose Always on in each app's\n"
+     "Options to keep it on outside.\n"
+     "Saved Always on survives removal.\n"
+     "\n"
      "Settings, Pong and online apps pause\n"
-     "ranging. Return Home to restore it.",
+     "activity. Returning Home resumes\n"
+     "the saved choices. The Radar icon\n"
+     "shows its actual activity.",
      DIAGRAM_RADAR},
     {"Fast refresh", "Speed and ghosts", "How fast refresh works",
      "The driver remembers the old frame.\n"
@@ -150,7 +158,8 @@ static const struct {
      "Use the OS display API. Preserve\n"
      "panel safety and USB recovery. If\n"
      "your app takes the radio, restore\n"
-     "ranging when done or return Home.",
+     "the activity policy when done, or\n"
+     "return Home.",
 
      DIAGRAM_NONE},
     {"Settings / Wi-Fi", "Set up by phone", "Settings and Wi-Fi",

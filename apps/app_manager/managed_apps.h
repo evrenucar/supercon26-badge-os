@@ -19,6 +19,7 @@ static inline const char *am_managed_namespace(const char *id)
     if(id && !strcmp(id,"hackaday"))return "/appstore/hackaday";
     if(id && !strcmp(id,"messaging"))return "/appstore/messaging";
     if(id && !strcmp(id,"doom"))return "/appstore/doom";
+    if(id && !strcmp(id,"radar"))return "/appstore/radar";
     if(am_data_id(id))return "/appstore/clock_faces";
     return NULL;
 }

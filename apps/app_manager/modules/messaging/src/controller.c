@@ -40,6 +40,7 @@ int msg_view_visible(const message_state_t *s, const msg_view_t *v, int out[3])
 {
     if (!s || !v || !out || s->count > MSG_CAP) return 0;
     int n = 0;
+    if (v->options_selected) return 0;
     if (!v->opened) {
         int first = v->index / 3 * 3;
         for (int row = first; row < s->count && row < first + 3; row++) out[n++] = s->count - 1 - row;
@@ -87,6 +88,15 @@ void msg_view_key(msg_view_t *v,const message_state_t *s,bool available,int b,ms
         v->phone_menu=false;
         if(!v->opened) { v->index=0;fill(v->selected,0,16); }
         return;
+    }
+    if(!v->opened && v->options_available && !v->phone_menu) {
+        if(v->options_selected) {
+            if(b==MSG_KEY_MINUS){out->options=true;return;}
+            if(b==MSG_KEY_B)v->options_selected=false;
+            if(b==MSG_KEY_PLUS||b==MSG_KEY_A){v->options_selected=false;return;}
+        } else if(b==MSG_KEY_A && (!s->count || v->index+1>=s->count)) {
+            v->options_selected=true;return;
+        }
     }
     if(!v->opened) {
         if(b==MSG_KEY_PLUS && v->index>0)v->index--;

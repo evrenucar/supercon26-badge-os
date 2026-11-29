@@ -30,3 +30,5 @@ extern const am_source_config_t am_hackaday_source_config;
 extern const am_source_config_t am_messages_source_config;
 extern const am_source_config_t am_doom_source_config;
 extern const am_source_config_t am_clock_faces_source_config;
+
+extern const am_source_config_t am_radar_source_config;

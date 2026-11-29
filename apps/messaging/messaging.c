@@ -176,6 +176,7 @@ static void draw(const message_state_t *s, const view_t *v, bool available, int 
 }
 static void run(void)
 {
+    ranging_messages(true);
     static const uint8_t no_anchor[16] = {0};
     messaging_start();
     message_state_t *s = calloc(1, sizeof *s);
