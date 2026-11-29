@@ -78,7 +78,7 @@ am_result_t am_source_check(const am_source_config_t *config,const char *id,cons
     char token[65];am_result_t r=am_package_receipt(crypto,(am_bytes_t){buffers[0],sizes[0]},
         (am_bytes_t){buffers[1],sizes[1]},meta,token);
     if(r==AM_OK && (strcmp(meta->id,id) || !am_package_compatible(meta,runtime)))r=AM_DISABLED;
-    return r;
+    return cancel(owner)?AM_CANCELLED:r;
 }
 am_result_t am_source_fetch(am_source_t *s,const am_crypto_t *crypto,const am_runtime_t *runtime,
                             am_source_get_t get,void *context,bool (*cancel)(void *),void *owner)

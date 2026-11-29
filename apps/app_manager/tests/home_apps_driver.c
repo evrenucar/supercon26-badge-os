@@ -44,7 +44,7 @@ static const char *volume;
 static const char *metadata_folder;
 static unsigned metadata_gets,payload_gets;
 static unsigned metadata_enabled;
-static bool metadata_bad,metadata_timeout,opening_seen;
+static bool metadata_bad,metadata_timeout,metadata_crypto_timeout,opening_seen;
 static int64_t metadata_now;
 int64_t esp_timer_get_time(void){return metadata_now;}
 static bool scanning,readonly_mount,host_live,resolver_live,deferred;
@@ -77,8 +77,14 @@ int home_test_open(const char *p,int flags,...)
 void *heap_caps_aligned_alloc(size_t alignment,size_t n,unsigned caps)
 {(void)alignment;assert(caps==(MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT) || caps==(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT));void *p=malloc(n);if(p)allocs++;return p;}
 void heap_caps_free(void *p){if(p){frees++;free(p);}}
+static am_result_t checked_verify(void *ctx,const uint8_t *data,size_t n,const uint8_t raw[64])
+{
+    am_result_t r=real_crypto.verify_p256(ctx,data,n,raw);
+    if(metadata_crypto_timeout)metadata_now+=9000000;
+    return r;
+}
 am_result_t am_psa_adapter(am_psa_context_t *c,const uint8_t *key,size_t n,am_crypto_t *out)
-{assert(n==65 && !memcmp(key,test_public,65));memcpy(c->public_key,key,n);*out=real_crypto;return AM_OK;}
+{assert(n==65 && !memcmp(key,test_public,65));memcpy(c->public_key,key,n);*out=real_crypto;out->verify_p256=checked_verify;return AM_OK;}
 am_result_t am_psa_sha256_stream(am_reader_t r,void *c,uint32_t n,uint8_t out[32])
 {return am_openssl_sha256_stream(r,c,n,out);}
 void btn_home_prompt(bool on){assert(!scanning);deferred=on;}
@@ -192,6 +198,7 @@ int main(int argc,char **argv)
     assert(!payload_gets && filesystem_writes==before_writes);metadata_bad=false;
     metadata_timeout=true;assert(am_target_check_update(&c,3,NULL)==AM_DOWNLOAD_FAILED && !c.local[3].update_checked);metadata_timeout=false;metadata_now=0;
     assert(!payload_gets && filesystem_writes==before_writes);
+    metadata_crypto_timeout=true;assert(am_target_check_update(&c,3,NULL)==AM_DOWNLOAD_FAILED && !c.local[3].update_checked);metadata_crypto_timeout=false;metadata_now=0;
     assert(am_target_check_update(&c,3,NULL)==AM_OK);metadata_enabled=2;
     assert(am_controller_action(&c,3,AM_UPDATE)==AM_OK && payload_gets==1 && !strcmp(c.local[3].version,"1.0.2"));
     metadata_enabled=0;assert(am_controller_shutdown(&c)==AM_OK);
