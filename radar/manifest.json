@@ -1,0 +1,11 @@
+{
+  "abi": 2,
+  "bytes": 14628,
+  "id": "radar",
+  "loader": "2.1.0",
+  "schema": 1,
+  "sdk": "6.0.2",
+  "sha256": "dcf0a0acbf37603cdb0ddaa35968f53dc032975115cc210ba413ee895dc89f02",
+  "target": "esp32s3",
+  "version": "1.0.0"
+}
